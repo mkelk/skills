@@ -108,7 +108,11 @@ coord.py config --slug demo
 ```
 
 Then `coord.py seat --here`, in this pane: it records which terminal the seat is, so a
-stream's `OWED` line is delivered here and not only written to a log nobody is reading.
+stream's `OWED`, `-> seat` and `ASK owner` lines are delivered here and not only written to a
+log nobody is reading. **The seat's session runs with its cwd in the main checkout** (start it
+with `cd <main checkout> && claude`): a stream finds the seat by that cwd in `term.py ls --json`,
+and `seat --here` warns when it is elsewhere. (2026-12-10) a seat whose pane sat in the home
+folder was invisible to its streams; one guessed at a peer named `seat` from another repository.
 **A seat serves one repository.** Work in a second repository gets its own seat, in a pane
 of its own in that repository's main checkout. One seat for several repositories exists
 (`references/several-repos.md`) but is not rehearsed: only on the human's explicit word.

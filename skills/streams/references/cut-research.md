@@ -50,8 +50,9 @@ The six items of `cut.md`, and these:
    question of the `charter` door. Say that the human decides. A brief that carries them
    makes the charter dialogue one round.
 5. **How to reach the seat**: `coord.py log "OWED <slug>: …"` is delivered to the seat's
-   terminal by itself, and the answer comes back the same way; loop results go with
-   `coord.py log --tell seat "…"`.
+   terminal by itself, and the answer comes back the same way; loop results and anything else
+   the seat must act on go with `coord.py log --tell seat "…"`, never through Claude Code's
+   peers (`ListAgents`, `SendMessage`).
 6. **The lead's permission mode**, the guard as installed, and what the seat already knows
    about clean model calls here (`research-loop` → `references/subcall.md`). With the hook:
    say that the seat proves the guard, and that records name the ruler's place in words.
@@ -62,7 +63,7 @@ The six items of `cut.md`, and these:
 
 ## Step 5 — the session
 
-Before starting it: `coord.py seat` names this pane. If not, `coord.py seat --here`.
+Before starting it: `coord.py seat` names this pane, whose cwd is the main checkout. If not, `coord.py seat --here`.
 
 The start prompt: *"You are the `<slug>` stream: a research stream, not an increment. Read
 `docs/thoughts/<date>-<slug>-brief.md` from start to end. Then run `/research-loop charter

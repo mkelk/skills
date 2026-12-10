@@ -351,6 +351,24 @@ class Seat(CoordCase):
         self.assertIn("seat --set <session>", err)
         self.assertFalse(os.path.exists(os.path.join(self.dir, coord.SEAT)))
 
+    def test_here_warns_when_the_pane_is_not_in_the_main_checkout(self):
+        # (2026-12-10) a seat whose pane sat in the home folder could not be found by a stream.
+        repo = os.path.realpath(os.path.join(self.tmp.name, "demo"))
+        subprocess.run(["git", "init", "-q", repo], capture_output=True, check=True)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(repo)
+        os.environ["HC_TERMINAL_ID"] = "t17"
+        self.sessions = [{"id": "t17", "cwd": self.tmp.name, "agent": "claude"}]
+        code, out, err = self.run_main("seat", "--here")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.seat_file()["session"], "t17")  # registered all the same
+        self.assertIn("not in the repository's main checkout", err)
+        self.assertIn(repo, err)
+        self.sessions = [{"id": "t17", "cwd": os.path.join(repo, "docs"), "agent": "claude"}]
+        self.assertEqual(self.run_main("seat", "--here")[2], "")
+        self.sessions = []  # the pane is not listed (no terminal server): nothing to say
+        self.assertEqual(self.run_main("seat", "--here")[2], "")
+
     def test_clear(self):
         self.run_main("seat", "--set", "t7")
         self.assertEqual(self.run_main("seat", "--clear"), (0, "seat: cleared (was t7)\n", ""))
@@ -563,6 +581,40 @@ class Relay(CoordCase):
         self.run_main("log", "deployed build 41", "--tell", "t9", "--as", "seat")
         self.assertEqual(self.sent, [("t5", "seat: the trunk moved; sync when it suits you"),
                                      ("t9", "seat: deployed build 41")])
+
+    def test_a_line_addressed_to_the_seat_goes_to_the_seat(self):
+        # (2026-12-10) streams wrote "<who> -> seat: ..." and believed the seat was told; it was not.
+        code, out, err = self.run_main("log", "restyle -> seat: epic C closed, landing is yours", "--as", "demo-beta")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.sent, [("t1", "demo-beta: restyle -> seat: epic C closed, landing is yours")])
+        self.assertEqual(out.splitlines()[-1], "told t1")
+        self.run_main("log", "beta -> Seat/owner: which port?", "--as", "demo-beta")
+        self.assertEqual(self.sent[-1], ("t1", "demo-beta: beta -> Seat/owner: which port?"))
+
+    def test_an_ask_owner_line_goes_to_the_seat(self):
+        self.run_main("log", "ASK owner: keep the old icon?", "--as", "demo-beta")
+        self.run_main("log", "ask Owner - which phone?", "--as", "demo-beta")
+        self.assertEqual(self.sent, [("t1", "demo-beta: ASK owner: keep the old icon?"),
+                                     ("t1", "demo-beta: ask Owner - which phone?")])
+
+    def test_an_addressed_line_obeys_no_tell_and_tell(self):
+        self.streams()
+        self.run_main("log", "beta -> seat: ready to land", "--as", "demo-beta", "--no-tell")
+        self.assertEqual(self.sent, [])
+        self.run_main("log", "ASK owner: which port?", "--as", "demo-beta", "--tell", "t9")
+        self.assertEqual(self.sent, [("t9", "demo-beta: ASK owner: which port?")])
+
+    def test_an_addressed_line_without_a_seat_is_logged_and_says_how_to_register(self):
+        coord.clear_seat(self.dir)
+        code, _, err = self.run_main("log", "beta -> seat: ready to land", "--as", "demo-beta")
+        self.assertEqual(code, 0)
+        self.assertIn("not delivered: no seat is registered", err)
+        self.assertEqual(self.logged(), ["beta -> seat: ready to land"])
+
+    def test_a_line_that_only_mentions_the_seat_tells_nobody(self):
+        self.run_main("log", "the seat lands beta tonight; asked the owner", "--as", "demo-beta")
+        self.run_main("log", "seat -> beta: sync when it suits you", "--as", "demo-beta")
+        self.assertEqual(self.sent, [])
 
     def test_a_plain_line_tells_nobody(self):
         code, out, err = self.run_main("log", "deployed build 41", "--as", "demo-beta")

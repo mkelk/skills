@@ -49,11 +49,13 @@ Principles, binding for every door:
   no announcement for a row change — after copying it to the scratchpad, by exact match, and
   reads the change back. Any session writes a log line when it takes or releases a hold,
   deploys, or hands something to another stream, **in addition to** any message: a message is
-  gone with its session, a log line is not. Write log lines with `coord.py log` (it delivers `OWED` to the seat and `PAID` back), which
+  gone with its session, a log line is not. Write log lines with `coord.py log` (it delivers `OWED`, `-> seat` and `ASK owner` lines to the seat, and `PAID` back; a stream reaches the seat with `--tell seat`, never through Claude Code's peers), which
   enforces the hold rules; `coord.py init` creates the directory on first use. **It is per
   machine**: anything that must cross machines goes to the project's issue tracker.
   (2026-09-23) a committed streams table churned a commit per row change and the facts streams
   depended on lived only in chat — so live state moved to `coord/`.
+  (2026-12-10) streams' `-> seat` lines reached nobody for two days; the seat's pane sat outside
+  the repository, so they could not find it either. The seat runs in the main checkout.
 - **The seat writes on the trunk. A stream's branch belongs to the stream — including the
   merge.** Sync-forward at the cut is the seat's, because nobody holds the tree yet. After that
   it is the stream's: the seat says *the trunk has moved, sync when it suits you*, and the

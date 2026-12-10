@@ -21,8 +21,7 @@ base-branch stamp) but take the name in chat and in their session.
 is `inc<NN>`. So `search-2026-09-21`, `inc09-2026-09-21` — never `2026-09-21-search`. Narrow
 lists (a sidebar, `git worktree list`, a pane title) cut names off from the right, and several
 streams cut on one day is normal, so the date is the least distinguishing part. (2026-09-21)
-three date-first branches were identical for eleven characters in a sidebar that truncated
-there — existing streams were not renamed; the convention changed for the next cut.
+three date-first branches looked identical in a sidebar cut at eleven characters.
 
 Default `--from mainline`: cut from the mainline's branch tip so the stream has the current
 tree; with no mainline row, from the trunk. `--from trunk` (the trunk, `coord.py config --get trunk`) when the stream must not carry
@@ -147,7 +146,10 @@ new session cannot see:
 4. The project's `## Standing rules` and `## Seams`, pasted as they are (`coord.py config --get
    standing-rules`, `--get seams`; never `## Scout`, which is the seat's); its `## Heavy runs` rules if it has them; and where
    coordination state lives: holds, deploys and hand-offs as lines in `coord/log.md` through
-   `coord.py log` (a `HOLD` needs `--for` or `--until`); landing is the seat's.
+   `coord.py log` (a `HOLD` needs `--for` or `--until`); landing is the seat's. **Anything the
+   seat must act on** (ready to land, a finished step, a question for the owner, a hand-off):
+   `coord.py log --tell seat "…"`; never look for the seat among Claude Code's peers
+   (`ListAgents`, `SendMessage`). (2026-12-10) `-> seat` lines without it reached nobody.
 5. Anything on a clock goes in `coord/schedules.md`, one row each, before it first fires, with
    its restart line; its script lives in the worktree, never only under `/tmp`
    (`references/restart.md`).
@@ -182,7 +184,7 @@ answers (`term.py` exits 2); say which of the two it was.
 
 Open it through `term.py`: herdr-core (`hc`) when it holds sessions, herdr otherwise
 (`term.py which` says which; links in the header of `scripts/term.py`). First `coord.py seat`: it must
-name this pane (`coord.py seat --here`), or a stream's `OWED` line reaches nobody. With `hc`
+name this pane, whose cwd is the main checkout (`coord.py seat --here`), or a stream's line to the seat reaches nobody. With `hc`
 and the herdr-app window, give no `--workspace`: a space opened on a worktree nests by itself
 under the space whose first terminal sits in the main checkout. **When the window runs on
 another machine** (Windows with herdr-core inside WSL, or over ssh), the window shows the
@@ -231,18 +233,15 @@ Then, when the session was opened, check on the machine: `term.py ls --json` sho
 worktree, `working`, and `/proc/<pid>/cwd` agrees. Set the row's session to `<slug>`, and log the
 cut: `coord.py log "CUT <slug> (<id>): …"`, naming the session id.
 
-- (2026-11-20) a cut that only printed what to open left the human asking where the pane was.
 - (2026-11-20) `/rename` sent through hc was answered as a chat message ("a built-in command, I
   can't run it"): `hc send` delivers `<hc from="t5">/rename replay</hc>`, so no slash command
   runs that way. The label from `start` already named the pane.
-- (2026-11-20) the rename step was dropped (the human: the panes are named well, *"let's drop the
-  internal rename"*); it had also failed on 11-05, when the rename and the start prompt sent back
-  to back named the session `<slug>You are…` and the prompt never ran.
+- (2026-11-20) the rename step was dropped (the human: *"let's drop the internal rename"*); on
+  11-05 it had named a session `<slug>You are…` and the prompt never ran.
 - (2026-11-05) a stream opened as a plain herdr workspace showed top-level, not under the
   repository — `term.py start --workspace` opens it as a worktree.
-- (2026-11-05) a stream opened as a tab in the seat's workspace was moved while it ran, with the
-  server's own pane-move, pane-close and rename commands — never start a second Claude in the
-  other pane instead: that is two drivers on one tree.
+- (2026-11-05) a stream opened as a tab in the seat's workspace was moved while it ran (pane-move,
+  pane-close, rename); never a second Claude in the other pane: two drivers on one tree.
 
 ## Field notes
 

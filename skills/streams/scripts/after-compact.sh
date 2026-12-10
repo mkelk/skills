@@ -37,5 +37,6 @@ echo
 echo "Your state lives in files, not in this conversation: the coord log ($common/coord/log.md; read the"
 echo "lines naming you since yesterday), your own pages and commits, tk. Read them before you continue. If"
 echo "you were waiting for something (a table, a reply, a time), it is in the coord log or the seat will"
-echo "resend it: ask the seat (SendMessage to seat) rather than guess. The standing rules in your brief still hold."
+echo "resend it: ask the seat rather than guess, with: python3 $scripts/coord.py log --tell seat \"<question>\""
+echo "(never through ListAgents or SendMessage: the seat is not found there). The standing rules in your brief still hold."
 exit 0

@@ -35,6 +35,11 @@ crontab -l; systemctl --user list-timers --no-pager
 Check the system section against `crontab -l` and the timers: a line in one and not the other is a finding
 (installed by hand and never listed, or listed and never installed).
 
+**The seat first, after a stop that took its session:** resume it in the main checkout
+(`cd <main checkout> && claude --resume`), never from the home folder, and run `coord.py seat` there; when it does
+not name this pane, `coord.py seat --here`. A stream reaches the seat only through that registration
+(`coord.py log --tell seat`), and finds it by its cwd. (2026-12-10) a seat resumed in the home folder was invisible.
+
 ## Step 2 — Find what is missing
 
 For each session-bound row:

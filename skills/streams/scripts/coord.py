@@ -36,13 +36,21 @@ Lines with a meaning in the log:
 A line in the log wakes nobody, so `log` also tells a terminal, through `term.py send`, once the line is
 written:
 
-- an `OWED` line goes to the registered seat, as `<who>: <the text>`;
+- an `OWED` line goes to the registered seat, as `<who>: <the text>`; so does a line addressed to the
+  seat (`<who> -> seat: ...`, `-> seat/owner: ...`, any case) and a line that starts `ASK owner` (any case);
 - a `PAID <id>` line goes to the stream that wrote the OWED line (to the stream the OWED line names when
   the payer wrote it itself), as `PAID <id>: <what was owed>`, then ` -- <note>` when the line has one.
   The stream's worktree is the one named like the writer (`git worktree list`), its session the one whose
   cwd is in that worktree (`term.py ls`);
 - any other line goes nowhere unless `--tell seat` or `--tell <stream slug or session id>` says so;
-- `--no-tell` tells nobody, and the terminal the command runs in (`$HC_TERMINAL_ID`) is never told.
+- `--tell` sends any of them elsewhere, `--no-tell` tells nobody, and the terminal the command runs in
+  (`$HC_TERMINAL_ID`) is never told.
+
+(2026-12-10) streams wrote `<who> -> seat: epic closed, landing is yours` with no `--tell`, believed
+the seat was told, and the seat learned at its next scout pass. A line written to the seat now reaches it.
+
+`seat --here` warns on stderr when the registering pane's cwd (`term.py ls --json`) is not in the
+repository's main checkout: a stream finds the seat by that cwd.
 
 A relay that fails never fails the log: the line is written, stderr says in one line why it was not
 delivered, and the exit code is 0. A delivered relay prints `told <session>`.
@@ -231,6 +239,7 @@ LINE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}) UTC (\S+?): (.*)$")
 HOLD_END = re.compile(r"\buntil (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) UTC\s*$")
 KEYWORD = re.compile(r"^(HOLD|RELEASED?)(?=[\s:]|$)", re.IGNORECASE)
 OWED_LINE = re.compile(r"^OWED (a\d+) ([^\s:]+):? (.*)$")
+TO_SEAT = re.compile(r"(?:^|\s)(?:->|→)\s*seat\b|^ask\s+owner\b", re.IGNORECASE)
 PAID_LINE = re.compile(r"^PAID\s+([^\s:,.;]+)")
 
 
@@ -837,6 +846,27 @@ def seat_line(directory):
     return f"seat: {seat['session']} (set {seat.get('set') or 'at an unknown time'})"
 
 
+def seat_cwd_warning(session, repo):
+    """Why a stream cannot find the seat `session` by its cwd (`term.py ls --json`): its cwd is not in the
+    main checkout `repo`, or is in a worktree inside it. None when it is, or when the pane is not listed."""
+    try:
+        code, out, _ = term(["ls", "--json"])
+        listed = (json.loads(out).get("sessions") or []) if code == 0 else []
+    except Exception:  # a warning that cannot be computed is no warning
+        return None
+    mine = [s for s in listed if isinstance(s, dict) and s.get("id") == session and s.get("cwd")]
+    if not mine:
+        return None
+    cwd = os.path.realpath(mine[0]["cwd"])
+    trees = worktrees(repo) or [os.path.realpath(repo)]
+    inside = [t for t in trees if cwd == t or cwd.startswith(t.rstrip(os.sep) + os.sep)]
+    if inside and max(inside, key=len) == os.path.realpath(repo):
+        return None
+    return (f"registered, but this pane's cwd ({_tilde(cwd)}) is not in the repository's main checkout "
+            f"({_tilde(repo)}). Start the seat's session there, so a stream finds it with `term.py ls --json`. "
+            f"(A seat serving several repositories sits in one of them: references/several-repos.md.)")
+
+
 # ------------------------------------------------------------------ the repositories one seat serves
 
 
@@ -1000,8 +1030,9 @@ def relay(directory, line, tell=None, cwd=None):
     """Tell a terminal about the line `log` just wrote. Returns the session told; None when the line is for
     nobody, or for the terminal this command runs in. Raises NotTold when it could not be delivered.
 
-    `tell` names who (`seat`, a stream, a session id). Without it an OWED line goes to the seat, a PAID line
-    to the stream that wrote the OWED line, and any other line to nobody.
+    `tell` names who (`seat`, a stream, a session id). Without it an OWED line goes to the seat, and so does
+    a line addressed to the seat (`-> seat`, any case) or starting `ASK owner`; a PAID line goes to the
+    stream that wrote the OWED line, and any other line to nobody.
     """
     parsed = parse_line(line)
     if not parsed:
@@ -1009,7 +1040,7 @@ def relay(directory, line, tell=None, cwd=None):
     _, who, text = parsed
     target, message = tell, f"{who}: {text}"
     paid = PAID_LINE.match(text)
-    if OWED_LINE.match(text):
+    if OWED_LINE.match(text) or TO_SEAT.search(text):
         target = target or "seat"
     elif paid:
         entry = _owed_entries(read_lines(directory))[0].get(paid.group(1))
@@ -1088,10 +1119,12 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="command", required=True)
     sub.add_parser("init", help="create coord/ and its files")
     p_log = sub.add_parser("log", help="append one line to coord/log.md, and tell the terminal it concerns",
-                           description="Append one line to coord/log.md. Once it is written, an OWED line is typed "
-                                       "into the seat's terminal and a PAID line into the terminal of the stream "
-                                       "that wrote the OWED line. A relay that fails is reported on stderr and "
-                                       "never fails the log.")
+                           description="Append one line to coord/log.md. Once it is written, an OWED line, a "
+                                       "line addressed to the seat ('<who> -> seat: ...', any case) and a line "
+                                       "starting 'ASK owner' are typed into the seat's terminal, and a PAID line "
+                                       "into the terminal of the stream that wrote the OWED line. Anything the "
+                                       "seat must act on goes this way, never through Claude Code's peer messages. "
+                                       "A relay that fails is reported on stderr and never fails the log.")
     p_log.add_argument("text", nargs="+")
     p_log.add_argument("--as", dest="who")
     p_log.add_argument("--for", dest="for_")
@@ -1099,8 +1132,8 @@ def main(argv=None):
     g_tell = p_log.add_mutually_exclusive_group()
     g_tell.add_argument("--tell", metavar="WHO",
                       help="also type the line into a terminal: seat (the registered one), a stream (its name in "
-                           "the log, or its slug) or a session id. Without it an OWED line goes to the seat and a "
-                           "PAID line to the stream that wrote the OWED line")
+                           "the log, or its slug) or a session id. Without it an OWED line, a '-> seat' line and an "
+                           "'ASK owner' line go to the seat, and a PAID line to the stream that wrote the OWED line")
     g_tell.add_argument("--no-tell", action="store_true", help="tell no terminal, also for an OWED or PAID line")
     p_show = sub.add_parser("show", help="the seat's terminal, open holds, expired holds, unpaid OWED, newest "
                                          "log lines")
@@ -1108,8 +1141,9 @@ def main(argv=None):
     p_show.add_argument("--owed", action="store_true")
     p_show.add_argument("--log", type=int, metavar="N")
     p_seat = sub.add_parser("seat", help="print the seat's registered terminal (coord/seat.json), or change it",
-                            description="The terminal `log` tells about an OWED line and a `--tell seat` line. "
-                                        "With no flag: print it.")
+                            description="The terminal `log` tells about an OWED, '-> seat', 'ASK owner' or "
+                                        "`--tell seat` line. Register it from the seat's pane, whose cwd is the "
+                                        "repository's main checkout. With no flag: print it.")
     g_seat = p_seat.add_mutually_exclusive_group()
     g_seat.add_argument("--here", action="store_true",
                        help="register the terminal this command runs in ($HC_TERMINAL_ID, set by herdr-core)")
@@ -1263,6 +1297,10 @@ def main(argv=None):
             repo = main_checkout()
             if repo:
                 record_repo(session.strip(), repo)
+                if a.here:
+                    warning = seat_cwd_warning(session.strip(), repo)
+                    if warning:
+                        print(f"coord seat: {warning}", file=sys.stderr)
         print(seat_line(directory))
         if not read_seat(directory):
             print(f"  register it in the seat's pane: {_self_command()} seat --here")
