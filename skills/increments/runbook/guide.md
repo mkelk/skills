@@ -1,0 +1,47 @@
+# Increments: a way of working a repo switches on
+
+An increment is one coherent piece of a project: a goal, a few epics each with a checkable definition of done, planned whole first, then built in one run, then re-documented once at its end, and merged once.
+This runbook is the first-mate side of the method the captain calls "my method (streams/dmtix) in Infinitary".
+The repo's own two files decide the details; this guide only decides who does what.
+
+## Is it on in this repo?
+
+A repo has increments on when `.increments/method.md` exists on its default branch.
+Check with `git show origin/<default>:.increments/method.md` or the project's files; never decide from a crewmate's copy.
+With neither file on the default branch, the repo is off: do none of the below except "Switch on", and the checks do nothing there.
+The repo's two files are `.increments/method.md` (plans, tests, docs, re-documenting, review) and `.increments/shared.md` (fresh copy, ports, what needs a port block, what is never a crewmate's, other holds).
+They are the repo's own, and updating this shared part never rewrites them.
+
+## Plan an increment
+
+When asked to plan an increment, a long run or a whole feature in one go, start one plan task in that repo.
+Its goal names the `increment-plan` skill and carries the captain's words.
+Never plan as one plan part per epic: each part would cost a merge click.
+The plan task ends on one plan card with one implement part, "Run increment <name>", whose goal carries the whole plan, and a spending ceiling.
+
+## Run an increment
+
+On the captain's approval of that card, start one build task whose goal carries the whole approved plan, verbatim, and names the `increment-run` skill.
+Set its cost limit (`update_task` `cost_limit`) to the ceiling the captain approved on the plan card, so the run does not stop at the default halfway.
+If the repo's method file says `Review` → `increments: careful`, start it with a careful review; with `standard` or no line, every increment run still gets the independent review before its merge card, because the captain chose that: ask for it when the build reports.
+The run asks nothing between its two ends: the plan card and the merge card.
+
+## Switch on, off, explain
+
+- Switch on: start one chore task naming the `increment-setup` skill. It opens one pull request with the two files; the captain merges it.
+- Switch off: a chore that removes the repo's `.increments/` folder and the one line the setup added to the repo's instructions.
+- Explain: an answer task naming the `increment-explain` skill, read-only.
+- Do not start any of these in a repo with an existing dmtix or streams setup without saying so: both can run side by side, and the new files point at theirs or copy them, as the captain chose (copy).
+
+## The two checks and the captain's step
+
+Two scripts in this workspace's `tools/increments/` guard the work: `guard.py` (before every Bash call) and `docs_owed.py` (before `prepare_change`, `open_change` and `show_merge_card`).
+They run only when the captain turns on Settings → General → Hooks and each of the two checks there; no crewmate or first mate can.
+Without them, the guidance still applies but nothing stops a crewmate that skips a port block, deploys from its copy or leaves docs owed.
+When switching increments on in a repo and Hooks is not on, say so once and offer to open Settings; never turn one on.
+The exact commands, matchers and time limits are in `tools/increments/README.md` in this workspace.
+
+## What Infinitary already does
+
+Do not rebuild these: seat = first mate, streams table = task board, asks = cards, schedules = Automation rules, worktrees = each task's copy, landing = the merge card, restart = program replay, heavy runs = the load line.
+Dropped on purpose: the tk tracker, ticks and waves, retros and learnings files, a tag per epic, hourly keep-running, hotfix and discuss doors, terminal panes, model tiers.

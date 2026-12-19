@@ -1,0 +1,24 @@
+{
+  "id": "increments",
+  "name": "Increments",
+  "description": "Plan a whole increment first, run it in one go, use the repo's own test and docs rules, re-document once at the end, and keep shared things (ports, deploys) tidy. A repo switches it on with .increments/method.md and .increments/shared.md.",
+  "author": "mkelk",
+  "version": "1.0.0",
+  "firstmate": "guide.md",
+  "firstmateWhen": "you are asked to plan or run an increment, a long run or a whole feature in one go, or to switch increments on, off or explain them in a repo.",
+  "crew": [
+    {
+      "file": "crew-plan.md",
+      "when": { "kind": ["plan"], "place": ["project"] }
+    },
+    {
+      "file": "crew-build.md",
+      "when": { "kind": ["implement", "fix", "chore"], "place": ["project"] }
+    },
+    {
+      "file": "crew-review.md",
+      "when": { "kind": ["review"], "place": ["project"] }
+    }
+  ],
+  "skills": "skills"
+}

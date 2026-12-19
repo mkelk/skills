@@ -29,6 +29,14 @@ Agent skills by [@mkelk](https://github.com/mkelk), installable with the
   New to it? Start at **[skills/streams/README.md](skills/streams/README.md)**: what the seat
   and a stream are, how to begin, and an example.
 
+- **[increments](skills/increments/)** — my method (streams/dmtix) in Infinitary: the
+  same way of working (plan the whole increment first, run it in one go, the repo's own tests and
+  docs, re-document once at the end, shared ports and deploys kept tidy) as an Infinitary runbook and
+  two checks, switched on per repo with `.increments/method.md` and `.increments/shared.md`.
+  Infinitary's personal workspace is the working copy; this folder is a synced copy
+  (`tools/sync_to_skills_repo.py`). Not installed with `skills`. See
+  **[skills/increments/README.md](skills/increments/README.md)**.
+
 - **[roadmap](skills/roadmap/)** — beside `streams`, for the seat: a plan above the
   increments that several streams build together. Each piece points at one tick in its own
   stream, and the roadmap holds only what ticks cannot, the links between streams. `/roadmap

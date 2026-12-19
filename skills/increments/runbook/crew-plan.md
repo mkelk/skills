@@ -1,0 +1,1 @@
+Increments: if the repo has `.increments/method.md` on its default branch (`git show origin/<default>:.increments/method.md`), an increment plan follows the `increment-plan` skill and the repo's two `.increments/` files. A repo without that file is not on increments: ignore this section.

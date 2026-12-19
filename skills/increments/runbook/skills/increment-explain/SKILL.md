@@ -1,0 +1,14 @@
+---
+name: increment-explain
+description: Explain, read-only, how increments is set up in a repo: what the two files say, why, and what is still the default. Use when asked to explain increments in a repo.
+---
+
+# Increment explain
+
+Read only. Change nothing.
+
+1. Read `.increments/method.md` and `.increments/shared.md` from the default branch. If neither exists, say increments is not on here and what switching it on would add.
+2. Say, in plain language for someone who has not read the files: what each section does for the person (plans, tests, docs, re-documenting, review, ports, deploys), what the repo chose, and what is left at the default.
+3. Say which of its two checks apply: the port and deploy guard, and the docs-owed check; and whether Hooks in Settings is on (ask the first mate if unknown).
+4. Name every fact the files point at elsewhere (`see <file> → <heading>`) and whether that target still exists.
+5. End with what a person would change to alter each behaviour.
