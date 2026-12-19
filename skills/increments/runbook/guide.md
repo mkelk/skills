@@ -41,6 +41,20 @@ Without them, the guidance still applies but nothing stops a crewmate that skips
 When switching increments on in a repo and Hooks is not on, say so once and offer to open Settings; never turn one on.
 The exact commands, matchers and time limits are in `tools/increments/README.md` in this workspace.
 
+## Keep the GitHub copy up to date
+
+This runbook and its two checks live in this workspace; the skills repository on GitHub (`mkelk/skills`, folder `skills/increments/`, default branch `master`) keeps a copy for sharing and history.
+The captain asked that every change here be offered there for their approval.
+A crewmate whose task changed `runbooks/increments/` or `tools/increments/` checks the copy before it reports, and tells you when the copy is behind.
+Then:
+
+1. If an update task is open in the skills repository, steer it to sync again on its own branch.
+2. Otherwise start one chore task in the skills repository, on the computer that holds this workspace, whose goal names the `increment-sync` skill.
+3. Do not ask the captain first: that task's merge card is the question. Declining it leaves GitHub as it was, and the next change asks again.
+4. The skills repository must be one of the captain's projects for this. If it is not, ask once to add it; until then, tell the captain the copy is behind.
+
+Nothing reaches the skills repository's `master` without the captain's click on that merge card.
+
 ## What Infinitary already does
 
 Do not rebuild these: seat = first mate, streams table = task board, asks = cards, schedules = Automation rules, worktrees = each task's copy, landing = the merge card, restart = program replay, heavy runs = the load line.

@@ -1,5 +1,7 @@
 # increments: my method (streams/dmtix) in Infinitary
 
+**How to use it: [GUIDE.md](GUIDE.md)**, step by step: [switching it on in a repository](GUIDE.md#a-switch-increments-on-in-a-repository) (new or existing), and [working in a repository that has it on](GUIDE.md#b-work-in-a-repository-that-has-increments-on) (plan, run, review, re-document, the two checks). This README explains why it is built this way and how its parts work.
+
 My way of delivering work is **dmtix** (plan an increment with me, run it autonomously, keep durable records) with **streams** (one seat watching several increments side by side, sharing ports and deploys safely). Both are skills I run in Claude Code, configured in each repo by two files.
 
 **increments** is a rough equivalent that lives inside Infinitary instead, where the first mate, the task board, cards, merge cards and programs already do much of what streams and ticks do by hand. It keeps what mattered and drops the rest.
@@ -25,11 +27,12 @@ Updating the shared part never rewrites a repo's own files. A repo is "on" exact
 
 ## The shared part (this folder, kept in Infinitary; a synced copy lives in the skills repo)
 
-- **Runbook** `runbooks/increments/`: a first-mate guide (plan as one plan task, run as one build task with the cost limit set to the approved ceiling, switch on/off/explain), three short crew sections (plan, build, review), and four skills:
+- **Runbook** `runbooks/increments/`: a first-mate guide (plan as one plan task, run as one build task with the cost limit set to the approved ceiling, switch on/off/explain, keep the GitHub copy up to date), four short crew sections (plan, build, review, and one for workspace tasks that change increments itself), and five skills:
   - `increment-plan` ≈ dmtix `start`
   - `increment-run` ≈ dmtix `go` (a program: commit the plan, one part per epic, combine with the whole gate and the re-document pass, check every done-test, one pull request)
   - `increment-setup` ≈ dmtix `bootstrap` + streams `init`
   - `increment-explain` ≈ dmtix `explain`
+  - `increment-sync`: update this copy in the skills repo, as one pull request on a merge card
 - **Two checks** `tools/increments/`, plain Python 3, no dependencies:
   - `guard.py`: before every Bash call. Hands out a port block from one per-computer sheet, writes the copy's port settings, stops commands the repo marks "never from a crewmate" (for example `myapp deploy`), holds named single things for a time limit.
   - `docs_owed.py`: before `prepare_change`, `open_change`, `show_merge_card`. Stops a branch that moved code but no docs, unless a commit line says `Docs-none: <reason>`.
@@ -73,11 +76,18 @@ Port sheet: `~/.local/state/increments/ports.json` per computer; optional `confi
 
 ## Keeping the skills-repo copy in sync
 
-Infinitary's workspace is the working copy; `mkelk/skills` (`skills/increments/`) holds a copy for sharing and history. After changing the runbook or checks:
+Infinitary's workspace is the working copy; `mkelk/skills` (`skills/increments/`) holds a copy for sharing and history. Every change to the runbook or checks is offered there, with no step to remember:
+
+1. A crewmate whose task changed `runbooks/increments/` or `tools/increments/` runs, before its report, the check below against GitHub (a throwaway shallow clone; it changes nothing).
+2. If the copy is behind, it says so and tells the first mate, which starts one update task in the skills repo (or steers the open one) with the `increment-sync` skill.
+3. That task copies the files, runs the repo's leak-check and size-check, opens one pull request and shows the merge card. Nothing reaches `master` without that click; declining leaves the copy as it was until the next change asks again.
+
+The skills repo must be one of Infinitary's projects for step 3. By hand:
 
 ```
-python3 tools/increments/sync_to_skills_repo.py --repo ~/git/skills        # copy
-python3 tools/increments/sync_to_skills_repo.py --repo ~/git/skills --check # exit 1 if they differ
+python3 tools/increments/sync_to_skills_repo.py --check --github             # compare with GitHub's master: exit 0 same, 1 behind, 2 could not check
+python3 tools/increments/sync_to_skills_repo.py --repo ~/git/skills          # copy into a clone
+python3 tools/increments/sync_to_skills_repo.py --repo ~/git/skills --check  # exit 1 if they differ
 ```
 
-Then commit and open a pull request in the skills repo as usual. The script touches only `skills/increments/`.
+The script touches only `skills/increments/` and never commits or pushes. `README.md` and `GUIDE.md` go to the top of that folder.
