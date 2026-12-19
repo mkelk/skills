@@ -3,8 +3,10 @@
 
 Reads Claude Code hook input on stdin. In a repo whose default branch carries
 .increments/method.md with a "## Docs" section, it stops (exit 2) a change whose
-branch moved paths the method file calls code and moved none it calls docs,
-unless a commit on the branch has a line starting `Docs-none:` with a reason.
+branch moved paths the method file calls code and committed none it calls docs,
+unless a commit on the branch has a line starting `Docs-none:` with a reason on
+that same line. Code counts committed or not; docs count only once committed,
+because the pull request carries only commits.
 In a repo without the file, with no code paths listed, or on any internal error,
 it lets the call go.
 
@@ -174,16 +176,17 @@ def main():
         if m:
             rule = m.group(1).strip()
 
-    changed = set()
     rc, out = git(copy, "diff", "--name-only", "%s...HEAD" % ref)
     if rc != 0:
-        rc, out = git(copy, "diff", "--name-only", ref)
-    changed |= {l for l in out.splitlines() if l}
+        rc, out = git(copy, "diff", "--name-only", ref, "HEAD")
+    committed = {l for l in out.splitlines() if l}
+    pending = set()  # edits not committed yet: code still counts, docs do not
     _, st = git(copy, "status", "--porcelain", "-uall")
     for l in st.splitlines():
         p = l[3:].split(" -> ")[-1].strip().strip('"')
         if p:
-            changed.add(p)
+            pending.add(p)
+    changed = committed | pending
     if not changed:
         return
 
@@ -194,18 +197,23 @@ def main():
         m = re.match(r"^\s*(?:[-*]\s+)?where:\s*`?([^`\s<]+)", l, re.I)
         if m:
             plans.append(m.group(1))
-    docs_moved = [p for p in changed if match(p, docs) and not match(p, plans)]
+    docs_moved = [p for p in committed if match(p, docs) and not match(p, plans)]
     if not code_moved or docs_moved:
         return
     _, log = git(copy, "log", "%s..HEAD" % ref, "--format=%B")
-    if re.search(r"^Docs-none:\s*\S", log, re.M):
+    # [ \t]*, not \s*: a bare "Docs-none:" line must not borrow the next line as its reason
+    if re.search(r"^Docs-none:[ \t]*\S", log, re.M):
         return
     shown = ", ".join(code_moved[:5]) + (" and %d more" % (len(code_moved) - 5) if len(code_moved) > 5 else "")
+    unsent = sorted(p for p in pending - committed if match(p, docs) and not match(p, plans))
     sys.stderr.write(
-        "Stopped by the increments docs check: this branch changed code (%s) but no docs (%s).\n"
-        "%sUpdate the docs the method file's docs map names and commit them, or add a commit line "
-        "starting 'Docs-none: <reason>' if no doc is owed, then try again.\n"
-        % (shown, ", ".join(docs) or "none listed", ("Repo rule: %s\n" % rule) if rule else ""))
+        "Stopped by the increments docs check: this branch changed code (%s) but committed no docs (%s).\n"
+        "%s%sUpdate the docs the method file's docs map names and commit them, or add a commit line "
+        "starting 'Docs-none: <reason>', the reason on the same line, if no doc is owed, then try again.\n"
+        % (shown, ", ".join(docs) or "none listed",
+           ("Docs edited but not committed, so the pull request would not carry them: %s.\n" % ", ".join(unsent[:5]))
+           if unsent else "",
+           ("Repo rule: %s\n" % rule) if rule else ""))
     sys.exit(2)
 
 

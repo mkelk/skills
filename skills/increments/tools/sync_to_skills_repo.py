@@ -6,7 +6,8 @@
 
 Copies, into <repo>/skills/increments/:
   runbooks/increments/  ->  runbook/
-  tools/increments/     ->  tools/   (README.md and GUIDE.md go to the top)
+  tools/increments/     ->  tools/   (README.md, GUIDE.md and explainer.html go to the top)
+  increments-setup/     ->  panel/   (the setup view, a personal panel)
 Stale files in those targets are removed. Never commits or pushes.
 
 --check changes nothing. It exits 0 when the copy matches, 1 when it differs,
@@ -26,7 +27,7 @@ import tempfile
 WORKSPACE = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 DEFAULT_URL = "https://github.com/mkelk/skills.git"
 SKIP = {"__pycache__", ".pytest_cache"}
-TOP = ("README.md", "GUIDE.md")  # files of tools/increments/ that go to the top of the copy
+TOP = ("README.md", "GUIDE.md", "explainer.html")  # files of tools/increments/ that go to the top of the copy
 
 
 def fail(msg):
@@ -51,6 +52,7 @@ def compare(repo):
     pairs = [
         (os.path.join(WORKSPACE, "runbooks", "increments"), os.path.join(dest, "runbook")),
         (tools_src, os.path.join(dest, "tools")),
+        (os.path.join(WORKSPACE, "increments-setup"), os.path.join(dest, "panel")),
     ]
     wanted = {}  # target path -> source path
     for src, dst in pairs:

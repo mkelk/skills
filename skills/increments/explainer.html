@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Increments, explained</title>
+<meta name="description" content="Increments: plan a whole piece of work first, let a crew of coding agents build it in one go, and approve one pull request at the end.">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fbfaf7; --fg: #1f1f22; --fg2: #4d4d55; --fg3: #75757d;
+  --panel: #f2f1ec; --panel2: #e7e5de; --line: #dcd9d1; --line2: #b6b2a8;
+  --you: #b45309; --you-tint: #fcf0dd; --badge: #b45309; --badge-fg: #ffffff;
+  --agent: #55555c; --ok: #2e7d4f; --ok-tint: #e2f1e7; --stop: #b3261e; --stop-tint: #fbe6e3;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141416; --fg: #ececef; --fg2: #b7b7bf; --fg3: #8c8c95;
+    --panel: #1d1d21; --panel2: #29292f; --line: #34343b; --line2: #50505a;
+    --you: #f2a24c; --you-tint: #35260f; --badge: #f2a24c; --badge-fg: #1b1206;
+    --agent: #a4a4ad; --ok: #63c48f; --ok-tint: #15301f; --stop: #ff8f86; --stop-tint: #3b1a17;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 64px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--sans); }
+a { color: var(--you); text-underline-offset: 2px; }
+.nowrap { white-space: nowrap; }
+code, kbd { font-family: var(--mono); font-size: 0.88em; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 0.05em 0.35em; }
+pre { font-family: var(--mono); font-size: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; }
+pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+
+.top { position: sticky; top: 0; z-index: 2; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.top nav { max-width: 920px; margin: 0 auto; padding: 10px 20px; display: flex; gap: 18px; overflow-x: auto; white-space: nowrap; font-size: 14px; }
+.top nav a { color: var(--fg2); text-decoration: none; }
+.top nav a:hover { color: var(--you); }
+.top nav a.home { color: var(--fg); font-weight: 650; }
+
+main { max-width: 920px; margin: 0 auto; padding: 0 20px 64px; }
+section { padding-top: 28px; }
+h1 { font-size: 44px; line-height: 1.1; margin: 48px 0 12px; letter-spacing: -0.02em; }
+h2 { font-size: 26px; line-height: 1.25; margin: 36px 0 10px; letter-spacing: -0.01em; }
+h3 { font-size: 18px; margin: 28px 0 6px; }
+p, li, dd { max-width: 70ch; }
+.kicker { color: var(--you); font-weight: 650; font-size: 14px; letter-spacing: 0.04em; text-transform: uppercase; margin: 0; }
+.lead { font-size: 20px; line-height: 1.5; color: var(--fg2); margin: 0 0 24px; }
+.muted { color: var(--fg2); }
+.small { font-size: 14px; }
+
+.decisions { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 8px; padding: 0; list-style: none; }
+.decisions li { display: flex; align-items: center; gap: 10px; background: var(--you-tint); border: 1px solid var(--you); border-radius: 999px; padding: 6px 16px 6px 6px; font-weight: 600; }
+.badge { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--badge); color: var(--badge-fg); font-size: 14px; font-weight: 700; flex: none; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; margin: 16px 0; padding: 0; list-style: none; }
+.cards li { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.cards b { display: block; margin-bottom: 2px; }
+.cards .num { color: var(--you); font-weight: 700; margin-right: 6px; }
+
+dl.words { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 12px 0; }
+dl.words dt { font-weight: 650; }
+dl.words dd { margin: 0; color: var(--fg2); }
+@media (max-width: 560px) { dl.words { grid-template-columns: 1fr; } dl.words dd { margin-bottom: 8px; } }
+
+figure { margin: 24px 0; }
+.fig { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; }
+.fig svg { display: block; width: 100%; min-width: 660px; height: auto; }
+figcaption { font-size: 14px; color: var(--fg2); margin-top: 8px; }
+
+/* figure parts */
+svg text { font-family: var(--sans); font-size: 13px; fill: var(--fg); }
+svg .b { font-weight: 650; }
+svg .m { fill: var(--fg2); }
+svg .s { font-size: 12px; }
+svg .mono { font-family: var(--mono); font-size: 12px; }
+svg .y { fill: var(--you); }
+svg .bf { fill: var(--badge-fg); font-weight: 700; font-size: 12px; }
+svg .lane { fill: var(--bg); stroke: var(--line); }
+svg .lane-you { fill: var(--you-tint); stroke: none; opacity: 0.55; }
+svg .n { fill: var(--bg); stroke: var(--line2); stroke-width: 1.4; }
+svg .n-you { fill: var(--you-tint); stroke: var(--you); stroke-width: 1.6; }
+svg .n-strong { fill: var(--panel2); stroke: var(--fg2); stroke-width: 1.6; }
+svg .n-ok { fill: var(--ok-tint); stroke: var(--ok); stroke-width: 1.6; }
+svg .n-stop { fill: var(--stop-tint); stroke: var(--stop); stroke-width: 1.6; }
+svg .n-free { fill: none; stroke: var(--line2); stroke-width: 1.4; stroke-dasharray: 4 3; }
+svg .region { fill: none; stroke: var(--line2); stroke-width: 1.2; stroke-dasharray: 5 4; }
+svg .sep { stroke: var(--line); stroke-width: 1; }
+svg .ar { fill: none; stroke: var(--agent); stroke-width: 1.6; }
+svg .ar-you { fill: none; stroke: var(--you); stroke-width: 1.8; }
+svg .dash { stroke-dasharray: 5 4; }
+svg .ah { fill: var(--agent); }
+svg .ah-you { fill: var(--you); }
+svg .dot { fill: var(--badge); }
+
+/* the two files */
+.files { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin: 18px 0; }
+.file { background: var(--bg); border: 1px solid var(--line2); border-radius: 10px; overflow: hidden; }
+.file header { background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 14px; }
+.file header code { background: none; border: 0; padding: 0; font-size: 15px; font-weight: 650; }
+.file header span { display: block; font-size: 14px; color: var(--fg2); }
+.file dl { margin: 0; padding: 8px 14px 12px; display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; font-size: 15px; }
+.file dt { font-weight: 600; }
+.file dd { margin: 0; color: var(--fg2); }
+
+table { border-collapse: collapse; width: 100%; margin: 14px 0; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+th { font-weight: 650; color: var(--fg2); font-size: 14px; border-bottom: 1.5px solid var(--line2); }
+.tablewrap { overflow-x: auto; }
+table.narrow { max-width: 560px; }
+
+ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 14px 0; }
+ol.steps > li { counter-increment: s; position: relative; padding: 0 0 14px 44px; }
+ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--line2); display: grid; place-items: center; font-weight: 700; font-size: 14px; color: var(--fg2); }
+ol.steps > li.you::before { background: var(--badge); border-color: var(--badge); color: var(--badge-fg); }
+
+.callout { border-left: 4px solid var(--you); background: var(--panel); border-radius: 0 10px 10px 0; padding: 12px 16px; margin: 18px 0; }
+.callout p { margin: 4px 0; }
+details { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; margin: 14px 0; }
+details summary { cursor: pointer; font-weight: 600; }
+details[open] summary { margin-bottom: 6px; }
+
+footer { border-top: 1px solid var(--line); margin-top: 48px; padding-top: 18px; color: var(--fg2); font-size: 14px; }
+
+@media print {
+  :root { color-scheme: light; --bg: #fff; }
+  .top { display: none; }
+  .fig { overflow: visible; }
+  details { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <nav aria-label="Sections">
+    <a class="home" href="#top">Increments</a>
+    <a href="#what">What it is</a>
+    <a href="#journey">Your three decisions</a>
+    <a href="#run">The run</a>
+    <a href="#files">Two files</a>
+    <a href="#checks">Two checks</a>
+    <a href="#switch-on">Switch it on</a>
+    <a href="#where">Where it lives</a>
+    <a href="#say">What to say</a>
+  </nav>
+</header>
+
+<main id="top">
+
+<p class="kicker" style="margin-top:48px">An explainer</p>
+<h1 style="margin-top:6px">Increments</h1>
+<p class="lead">Plan a whole piece of work first, let a crew of coding agents build it in one go, and approve one pull request at the end.</p>
+
+<ul class="decisions" aria-label="The three decisions that are yours">
+  <li><span class="badge">1</span>Approve the plan</li>
+  <li><span class="badge">2</span>Approve the spending limit</li>
+  <li><span class="badge">3</span>Merge one pull request</li>
+</ul>
+<p class="muted small">Everything between those three decisions is the crew's work.</p>
+
+<section id="what">
+<h2>What it is</h2>
+<p>Increments is a way of working in Infinitary, a desktop app where an assistant, the <em>first mate</em>, runs a crew of coding agents for you.
+A repository switches it on with two small files.
+They say how the repository tests, where its docs live, and what must never run from an agent.</p>
+<p>It grew out of two earlier methods, <b>dmtix</b> (plan an increment, run it on its own, keep durable records) and <b>streams</b> (watch several pieces of work side by side, and share ports and deploys safely).
+Infinitary already does much of what those two do by hand, so increments keeps what mattered and drops the rest.</p>
+
+<h3>Words used here</h3>
+<dl class="words">
+  <dt>First mate</dt><dd>Infinitary's assistant. You talk to it; it starts work and brings you questions.</dd>
+  <dt>Crewmate</dt><dd>An agent doing one task in its own copy of the repository.</dd>
+  <dt>Card</dt><dd>A question or a result Infinitary shows you. You answer with a click or a reply.</dd>
+  <dt>Merge card</dt><dd>The card that asks you to merge a pull request. Nothing merges without your click.</dd>
+  <dt>Increment</dt><dd>One coherent piece of work: a goal and a few epics.</dd>
+  <dt>Epic</dt><dd>One part of an increment, with a definition of done you can check and the test that proves it.</dd>
+  <dt>Default branch</dt><dd>The repository's main line, such as <code>main</code> or <code>master</code>. Increments reads a repository's two files only from there.</dd>
+</dl>
+
+<h3>The six things it is for</h3>
+<ul class="cards">
+  <li><b><span class="num">1</span>Plan the whole increment first</b>The goal, the epics in order with their tests, and the answers to decisions the run may meet.</li>
+  <li><b><span class="num">2</span>Run it in one go</b>One build task runs every epic, with no stops between the plan and the merge card.</li>
+  <li><b><span class="num">3</span>Use the repository's own tests</b>It names the quick tests each part runs and the whole gate that runs once.</li>
+  <li><b><span class="num">4</span>Use the repository's own docs</b>It says where docs live and which paths are code.</li>
+  <li><b><span class="num">5</span>Re-document once, at the end</b>Unless the repository asks for once per epic.</li>
+  <li><b><span class="num">6</span>Keep shared things tidy</b>Ports, dev servers and deploys stay safe when work runs side by side.</li>
+</ul>
+</section>
+
+<section id="journey">
+<h2>Your three decisions</h2>
+<p>You ask for a plan, and the crew does everything between your three decisions.</p>
+<figure aria-label="The journey of an increment, in two lanes: you and the crew">
+  <div class="fig">
+  <svg viewBox="-2 -2 884 278" role="img" aria-labelledby="f1t">
+    <title id="f1t">You ask for a plan. The crew asks a few questions and shows the plan. You approve the plan. The first mate estimates the cost. You approve the amount. The crew builds it all and a second agent reviews it. You merge one pull request.</title>
+    <defs>
+      <marker id="f1a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0 L10 5 L0 10 z"/></marker>
+    </defs>
+    <rect class="lane-you" x="0" y="12" width="880" height="100" rx="12"/>
+    <rect class="lane" x="0" y="140" width="880" height="100" rx="12"/>
+    <text class="b y" x="16" y="67" style="font-size:14px">You</text>
+    <text class="b m" x="16" y="195" style="font-size:14px">Crew</text>
+
+    <path class="ar" d="M132 93 V190 H191" marker-end="url(#f1a)"/>
+    <path class="ar" d="M246 159 V62 H305" marker-end="url(#f1a)"/>
+    <path class="ar" d="M360 93 V190 H419" marker-end="url(#f1a)"/>
+    <path class="ar" d="M474 159 V62 H533" marker-end="url(#f1a)"/>
+    <path class="ar" d="M588 93 V190 H647" marker-end="url(#f1a)"/>
+    <path class="ar" d="M702 159 V62 H761" marker-end="url(#f1a)"/>
+
+    <rect class="n-you" x="80" y="31" width="104" height="62" rx="9"/>
+    <text x="132" y="58" text-anchor="middle">Ask for</text>
+    <text x="132" y="74" text-anchor="middle">a plan</text>
+
+    <rect class="n" x="194" y="159" width="104" height="62" rx="9"/>
+    <text class="s" x="246" y="178" text-anchor="middle">Asks you a few</text>
+    <text class="s" x="246" y="194" text-anchor="middle">questions, then</text>
+    <text class="s" x="246" y="210" text-anchor="middle">shows the plan</text>
+
+    <rect class="n-you" x="308" y="31" width="104" height="62" rx="9"/>
+    <text class="b" x="360" y="58" text-anchor="middle">Approve</text>
+    <text class="b" x="360" y="74" text-anchor="middle">the plan</text>
+    <circle class="dot" cx="310" cy="33" r="11"/><text class="bf" x="310" y="37" text-anchor="middle">1</text>
+
+    <rect class="n" x="422" y="159" width="104" height="62" rx="9"/>
+    <text class="s" x="474" y="178" text-anchor="middle">The first mate</text>
+    <text class="s" x="474" y="194" text-anchor="middle">estimates</text>
+    <text class="s" x="474" y="210" text-anchor="middle">the cost</text>
+
+    <rect class="n-you" x="536" y="31" width="104" height="62" rx="9"/>
+    <text class="b" x="588" y="58" text-anchor="middle">Approve</text>
+    <text class="b" x="588" y="74" text-anchor="middle">the amount</text>
+    <circle class="dot" cx="538" cy="33" r="11"/><text class="bf" x="538" y="37" text-anchor="middle">2</text>
+
+    <rect class="n" x="650" y="159" width="104" height="62" rx="9"/>
+    <text class="s" x="702" y="178" text-anchor="middle">Builds it all;</text>
+    <text class="s" x="702" y="194" text-anchor="middle">a second agent</text>
+    <text class="s" x="702" y="210" text-anchor="middle">reviews it</text>
+
+    <rect class="n-you" x="764" y="31" width="104" height="62" rx="9"/>
+    <text class="b" x="816" y="58" text-anchor="middle">Merge one</text>
+    <text class="b" x="816" y="74" text-anchor="middle">pull request</text>
+    <circle class="dot" cx="766" cy="33" r="11"/><text class="bf" x="766" y="37" text-anchor="middle">3</text>
+
+    <path class="ar" d="M588 247 V253 H816 V247" style="stroke:var(--line2)"/>
+    <text class="s m" x="702" y="268" text-anchor="middle">Between 2 and 3, the run asks you nothing</text>
+  </svg>
+  </div>
+  <figcaption>Orange is you; grey is the crew. The numbered boxes are your three decisions.</figcaption>
+</figure>
+
+<h3>1. Ask for a plan</h3>
+<p>Tell the first mate: “Plan an increment in <i>project</i>: <i>what you want</i>.”
+A crewmate reads the repository's instructions, its two files, the code and earlier plans.
+It asks you at most a few questions, on one card, each with a recommended answer.
+Then it shows you one plan card with:</p>
+<ul>
+  <li>the goal in your words, and what is left out;</li>
+  <li>the epics in order, each with a definition of done you can check and the test that proves it;</li>
+  <li>which epics can be built side by side;</li>
+  <li>the quick tests each epic runs, and the whole gate that runs once at the end;</li>
+  <li>the docs each epic owes;</li>
+  <li>the decisions the run may meet, each with the answer it will take, because the run never stops to ask;</li>
+  <li>the run's size, and the risks to shared things: ports, deploys, data.</li>
+</ul>
+<p>Nothing is written to the repository yet.</p>
+
+<h3>2. Approve the plan, then the amount</h3>
+<p>Reply on the plan card to change anything, and approve it when it is right.
+The first mate then estimates what the run will cost and asks you to approve that amount on a card of its own.
+Your click sets the run's spending limit and starts the run.
+A run that reaches the limit stops at a safe point and asks before spending more.</p>
+
+<h3>3. Merge</h3>
+<p>You get one pull request and one merge card.
+Its description lists each epic, how its definition of done was shown, the decisions taken, the docs changed and the cost.
+Merge it, or reply with what to fix.</p>
+</section>
+
+<section id="run">
+<h2>The run</h2>
+<p>One build task carries the whole approved plan and works through it without stopping.</p>
+<figure aria-label="The four steps of a run">
+  <div class="fig">
+  <svg viewBox="-2 -2 884 244" role="img" aria-labelledby="f2t">
+    <title id="f2t">The run: 1, commit the plan. 2, build the epics in order, each with its quick tests, some side by side. 3, combine them, run the whole gate once and update the docs once. 4, check every definition of done. The result is one pull request.</title>
+    <defs>
+      <marker id="f2a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0 L10 5 L0 10 z"/></marker>
+    </defs>
+    <text class="b m s" x="0" y="22">1 · Commit</text>
+    <text class="b m s" x="134" y="22">2 · Build the epics, in order</text>
+    <text class="b m s" x="500" y="22">3 · Combine</text>
+    <text class="b m s" x="688" y="22">4 · Check</text>
+
+    <rect class="n" x="0" y="90" width="112" height="70" rx="9"/>
+    <text class="s" x="56" y="113" text-anchor="middle">Commit the</text>
+    <text class="s" x="56" y="129" text-anchor="middle">plan to the</text>
+    <text class="s" x="56" y="145" text-anchor="middle">plans folder</text>
+
+    <rect class="region" x="134" y="36" width="342" height="196" rx="12"/>
+    <path class="ar" d="M112 125 H149" marker-end="url(#f2a)"/>
+    <rect class="n" x="152" y="95" width="118" height="60" rx="9"/>
+    <text class="b" x="211" y="121" text-anchor="middle">Epic A</text>
+    <text class="mono m" x="211" y="139" text-anchor="middle">quick tests</text>
+    <path class="ar" d="M270 125 H298 V82 H327" marker-end="url(#f2a)"/>
+    <path class="ar" d="M298 125 V168 H327" marker-end="url(#f2a)"/>
+    <rect class="n" x="330" y="52" width="128" height="60" rx="9"/>
+    <text class="b" x="394" y="78" text-anchor="middle">Epic B</text>
+    <text class="mono m" x="394" y="96" text-anchor="middle">quick tests</text>
+    <rect class="n" x="330" y="138" width="128" height="60" rx="9"/>
+    <text class="b" x="394" y="164" text-anchor="middle">Epic C</text>
+    <text class="mono m" x="394" y="182" text-anchor="middle">quick tests</text>
+    <text class="s m" x="152" y="222">B and C side by side, as the plan allows</text>
+
+    <path class="ar" d="M458 82 H486 V125 H497" marker-end="url(#f2a)"/>
+    <path class="ar" d="M458 168 H486 V125"/>
+
+    <rect class="n" x="500" y="50" width="164" height="150" rx="9"/>
+    <text x="582" y="80" text-anchor="middle">Combine the epics</text>
+    <line class="sep" x1="512" y1="100" x2="652" y2="100"/>
+    <text x="582" y="130" text-anchor="middle">Whole gate, once</text>
+    <line class="sep" x1="512" y1="150" x2="652" y2="150"/>
+    <text x="582" y="180" text-anchor="middle">Docs updated, once</text>
+
+    <path class="ar" d="M664 125 H685" marker-end="url(#f2a)"/>
+    <rect class="n" x="688" y="90" width="104" height="70" rx="9"/>
+    <text class="s" x="740" y="113" text-anchor="middle">Check every</text>
+    <text class="s" x="740" y="129" text-anchor="middle">definition</text>
+    <text class="s" x="740" y="145" text-anchor="middle">of done</text>
+
+    <path class="ar" d="M792 125 H805" marker-end="url(#f2a)"/>
+    <rect class="n-strong" x="808" y="95" width="72" height="60" rx="9"/>
+    <text class="s b" x="844" y="121" text-anchor="middle">One pull</text>
+    <text class="s b" x="844" y="137" text-anchor="middle">request</text>
+  </svg>
+  </div>
+  <figcaption>Quick tests run inside each epic; the whole gate and the docs update run once, after the epics are combined.</figcaption>
+</figure>
+<p>When the run meets a decision, it takes the answer the plan gave and records it.
+An epic that is not done is reported, never hidden.</p>
+
+<h3>The review</h3>
+<p>Before you see the result, a second crewmate reviews it. It looks for:</p>
+<ul>
+  <li>code whose docs did not move, judged by the repository's docs map;</li>
+  <li>a test gate the builder did not show passing;</li>
+  <li>a definition of done not shown passing;</li>
+  <li>a decision the run took that the plan did not list.</li>
+</ul>
+<p>If the repository's method file says <code>increments: careful</code>, the build also gets Infinitary's careful review.</p>
+
+<h3>Re-documenting</h3>
+<p>By default the docs are brought up to date once, at the end of the increment, following the repository's docs map: which paths are code, which are docs, and the rule for what a change must update.
+A repository that wants each epic to update its own docs sets <code>when: epic</code> in its method file.</p>
+</section>
+
+<section id="files">
+<h2>Each repository's two files</h2>
+<p>Each repository decides its own details in a <code>.increments/</code> folder on its default branch.</p>
+<div class="files" role="group" aria-label="The two files a repository keeps">
+  <article class="file">
+    <header><code>.increments/method.md</code><span>How this repository plans, tests, documents and reviews</span></header>
+    <dl>
+      <dt>Plans</dt><dd>Where plans are kept.</dd>
+      <dt>Testing</dt><dd>The quick tests each part runs, and the whole gate that runs once.</dd>
+      <dt>Docs</dt><dd>Which paths are code, which are docs, and the rule for what a change must update.</dd>
+      <dt>Re-document</dt><dd>Once at the end of the increment, or once per epic.</dd>
+      <dt>Review</dt><dd><code>standard</code> or <code>careful</code>.</dd>
+      <dt>Spending</dt><dd>Optional notes for the cost estimate.</dd>
+    </dl>
+  </article>
+  <article class="file">
+    <header><code>.increments/shared.md</code><span>What copies working side by side share</span></header>
+    <dl>
+      <dt>Fresh copy</dt><dd>What a new copy needs once before it works.</dd>
+      <dt>Ports</dt><dd>The settings file, and which ports a copy takes from its block.</dd>
+      <dt>Needs a block</dt><dd>Commands that need their own ports, such as a dev server.</dd>
+      <dt>Needs a setting</dt><dd>Commands that must set something on their own command line, such as <code>UI_PORT=…</code>.</dd>
+      <dt>Never from a crewmate</dt><dd>Commands only a person runs, such as a deploy.</dd>
+      <dt>Other holds</dt><dd>Single things one copy uses at a time, for a time limit.</dd>
+    </dl>
+  </article>
+</div>
+<p>A repository has increments on exactly when <code>.increments/method.md</code> is on its default branch.
+The crew and the checks read both files from there, never from a crewmate's copy, so a crewmate cannot loosen them.
+Any section may instead be one line, <code class="nowrap">see &lt;file&gt; → &lt;heading&gt;</code>, that points at text the repository already has.</p>
+
+<h3>What a section left out means</h3>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Left out</th><th>The default</th></tr></thead>
+  <tbody>
+    <tr><td>Plans</td><td>Plans go where the repository's instructions keep them.</td></tr>
+    <tr><td>Testing</td><td>The crew uses the repository's instructions to pick tests.</td></tr>
+    <tr><td>Docs</td><td>The docs check stays quiet.</td></tr>
+    <tr><td>Re-document</td><td>Once, at the end of the increment.</td></tr>
+    <tr><td>Review</td><td><code>standard</code>: one independent review before every merge card.</td></tr>
+    <tr><td>Spending</td><td>The first mate estimates each run and asks you to approve the amount before it starts.</td></tr>
+    <tr><td>The whole <code>shared.md</code></td><td>The guard stays quiet: no port blocks, nothing blocked.</td></tr>
+  </tbody>
+</table>
+</div>
+<p>To change either file, use an ordinary pull request, or ask the first mate to. A change applies once it is merged into the default branch.</p>
+</section>
+
+<section id="checks">
+<h2>The two checks</h2>
+<p>Two small scripts enforce the parts that matter most.
+They run only after you turn them on, once, in Infinitary's <b>Settings → General → Hooks</b>.
+Without them the crew still follows the method, but nothing stops a slip.</p>
+
+<h3>The port and deploy guard</h3>
+<p>The guard looks at every shell command a crewmate runs in a repository with increments on, and asks four questions in turn.</p>
+<figure aria-label="The four questions the guard asks about one command">
+  <div class="fig">
+  <svg viewBox="-2 -2 884 240" role="img" aria-labelledby="f4t">
+    <title id="f4t">A crewmate runs a command. Is it marked never from a crewmate? If yes, it is stopped with the repository's reason. Does it need a setting it does not set? If yes, it is stopped until it runs again with the setting. Does it need a thing another copy holds? If yes, it waits. Does it need a port block? If yes, it gets its own block of 10 ports written to its settings file. Otherwise it runs.</title>
+    <defs>
+      <marker id="f4a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0 L10 5 L0 10 z"/></marker>
+    </defs>
+    <rect class="n-strong" x="0" y="24" width="112" height="58" rx="9"/>
+    <text class="s" x="56" y="49" text-anchor="middle">A crewmate</text>
+    <text class="s" x="56" y="65" text-anchor="middle">runs a command</text>
+
+    <path class="ar" d="M112 53 H137" marker-end="url(#f4a)"/>
+    <path class="ar" d="M280 53 H305" marker-end="url(#f4a)"/>
+    <path class="ar" d="M448 53 H473" marker-end="url(#f4a)"/>
+    <path class="ar" d="M616 53 H641" marker-end="url(#f4a)"/>
+    <path class="ar" d="M784 53 H805" marker-end="url(#f4a)"/>
+    <text class="s m" x="293" y="45" text-anchor="middle">no</text>
+    <text class="s m" x="461" y="45" text-anchor="middle">no</text>
+    <text class="s m" x="629" y="45" text-anchor="middle">no</text>
+    <text class="s m" x="795" y="45" text-anchor="middle">no</text>
+
+    <rect class="n" x="140" y="24" width="140" height="58" rx="9"/>
+    <text class="s" x="210" y="49" text-anchor="middle">Marked never from</text>
+    <text class="s" x="210" y="65" text-anchor="middle">a crewmate?</text>
+    <rect class="n" x="308" y="24" width="140" height="58" rx="9"/>
+    <text class="s" x="378" y="49" text-anchor="middle">Needs a setting</text>
+    <text class="s" x="378" y="65" text-anchor="middle">it does not set?</text>
+    <rect class="n" x="476" y="24" width="140" height="58" rx="9"/>
+    <text class="s" x="546" y="49" text-anchor="middle">Needs a thing</text>
+    <text class="s" x="546" y="65" text-anchor="middle">another copy holds?</text>
+    <rect class="n" x="644" y="24" width="140" height="58" rx="9"/>
+    <text class="s" x="714" y="49" text-anchor="middle">Needs a</text>
+    <text class="s" x="714" y="65" text-anchor="middle">port block?</text>
+    <rect class="n-ok" x="808" y="24" width="72" height="58" rx="9"/>
+    <text class="b" x="844" y="58" text-anchor="middle">Runs</text>
+
+    <path class="ar" d="M210 82 V127" marker-end="url(#f4a)"/>
+    <path class="ar" d="M378 82 V127" marker-end="url(#f4a)"/>
+    <path class="ar" d="M546 82 V127" marker-end="url(#f4a)"/>
+    <path class="ar" d="M714 82 V127" marker-end="url(#f4a)"/>
+    <text class="s m" x="217" y="110">yes</text>
+    <text class="s m" x="385" y="110">yes</text>
+    <text class="s m" x="553" y="110">yes</text>
+    <text class="s m" x="721" y="110">yes</text>
+
+    <rect class="n-stop" x="140" y="130" width="140" height="96" rx="9"/>
+    <text class="s" x="210" y="166" text-anchor="middle">Stopped, with</text>
+    <text class="s" x="210" y="182" text-anchor="middle">the repository's</text>
+    <text class="s" x="210" y="198" text-anchor="middle">own reason</text>
+    <rect class="n-stop" x="308" y="130" width="140" height="96" rx="9"/>
+    <text class="s" x="378" y="166" text-anchor="middle">Stopped: run it</text>
+    <text class="s" x="378" y="182" text-anchor="middle">again with the</text>
+    <text class="s" x="378" y="198" text-anchor="middle">setting in front</text>
+    <rect class="n-stop" x="476" y="130" width="140" height="96" rx="9"/>
+    <text class="s" x="546" y="166" text-anchor="middle">Stopped: wait,</text>
+    <text class="s" x="546" y="182" text-anchor="middle">or do something</text>
+    <text class="s" x="546" y="198" text-anchor="middle">else first</text>
+    <rect class="n" x="644" y="130" width="140" height="96" rx="9"/>
+    <text class="s" x="714" y="158" text-anchor="middle">Gets its own</text>
+    <text class="s" x="714" y="174" text-anchor="middle">block of 10 ports,</text>
+    <text class="s" x="714" y="190" text-anchor="middle">written to its</text>
+    <text class="s" x="714" y="206" text-anchor="middle">settings file</text>
+    <path class="ar dash" d="M784 178 H844 V85" marker-end="url(#f4a)"/>
+  </svg>
+  </div>
+  <figcaption>Red stops the command. A command that gets a new port block runs on its next try.</figcaption>
+</figure>
+<ul>
+  <li><b>Never from a crewmate</b> covers things only a person should do, such as a deploy. The stop quotes the repository's own reason.</li>
+  <li><b>Needs a setting</b> catches, for example, a test run with no <code>UI_PORT=…</code> in front, whose test server would otherwise take the main checkout's port. The same command with the setting in front goes on.</li>
+  <li><b>Other holds</b> keeps a single thing, such as a shared test database, for one copy at a time, for a time limit. A thing nobody holds is held for this copy, and the command goes.</li>
+  <li><b>A port block</b> is handed out the first time a copy needs one. The stop says so in its first words, so the crewmate runs the same command again instead of reporting itself blocked.</li>
+</ul>
+<p>The guard sees through what wraps a command.
+A deploy run through <code>timeout</code>, <code>env</code>, <code>bash -c "…"</code>, a subshell, Infinitary's load line or another spelling of the same package script is stopped as well.</p>
+
+<figure aria-label="Port blocks on one computer">
+  <div class="fig">
+  <svg viewBox="-2 -2 884 144" role="img" aria-labelledby="f5t">
+    <title id="f5t">Ten port blocks of ten ports each, from 4400 to 4499. Copy A holds 4400 and copy B holds 4410; the other eight are free. Copy A's settings file gets WEB_PORT=4401.</title>
+    <text class="b s" x="0" y="16">One computer's port blocks, 4400 to 4499</text>
+    <rect class="n-strong" x="0" y="30" width="84" height="56" rx="7"/>
+    <text class="mono" x="42" y="54" text-anchor="middle">4400</text><text class="s b" x="42" y="73" text-anchor="middle">copy A</text>
+    <rect class="n-strong" x="88" y="30" width="84" height="56" rx="7"/>
+    <text class="mono" x="130" y="54" text-anchor="middle">4410</text><text class="s b" x="130" y="73" text-anchor="middle">copy B</text>
+    <rect class="n-free" x="176" y="30" width="84" height="56" rx="7"/>
+    <text class="mono m" x="218" y="54" text-anchor="middle">4420</text><text class="s m" x="218" y="73" text-anchor="middle">free</text>
+    <rect class="n-free" x="264" y="30" width="84" height="56" rx="7"/>
+    <text class="mono m" x="306" y="54" text-anchor="middle">4430</text><text class="s m" x="306" y="73" text-anchor="middle">free</text>
+    <rect class="n-free" x="352" y="30" width="84" height="56" rx="7"/>
+    <text class="mono m" x="394" y="54" text-anchor="middle">4440</text><text class="s m" x="394" y="73" text-anchor="middle">free</text>
+    <rect class="n-free" x="440" y="30" width="84" height="56" rx="7"/>
+    <text class="mono m" x="482" y="54" text-anchor="middle">4450</text><text class="s m" x="482" y="73" text-anchor="middle">free</text>
+    <rect class="n-free" x="528" y="30" width="84" height="56" rx="7"/>
+    <text class="mono m" x="570" y="54" text-anchor="middle">4460</text><text class="s m" x="570" y="73" text-anchor="middle">free</text>
+    <rect class="n-free" x="616" y="30" width="84" height="56" rx="7"/>
+    <text class="mono m" x="658" y="54" text-anchor="middle">4470</text><text class="s m" x="658" y="73" text-anchor="middle">free</text>
+    <rect class="n-free" x="704" y="30" width="84" height="56" rx="7"/>
+    <text class="mono m" x="746" y="54" text-anchor="middle">4480</text><text class="s m" x="746" y="73" text-anchor="middle">free</text>
+    <rect class="n-free" x="792" y="30" width="84" height="56" rx="7"/>
+    <text class="mono m" x="834" y="54" text-anchor="middle">4490</text><text class="s m" x="834" y="73" text-anchor="middle">free</text>
+    <path class="ar" d="M42 86 V104" style="stroke:var(--line2)"/>
+    <text class="s" x="0" y="124">Copy A's settings file gets <tspan class="mono">WEB_PORT=4401</tspan></text>
+    <text class="s m" x="876" y="124" text-anchor="end">A block frees when its copy is gone, after 12 hours, or on release</text>
+  </svg>
+  </div>
+  <figcaption>Each copy of a repository gets its own ten ports, so work running side by side never collides.</figcaption>
+</figure>
+<p>The repository's <code>shared.md</code> names which ports a copy takes from its block, such as <code>WEB_PORT</code> = base + 1.
+The guard writes them into the copy's settings file, and writes them back if a later step replaces that file.</p>
+
+<h3>The docs check</h3>
+<p>The docs check runs before a change is prepared for a pull request.
+It stops a branch that changed code but committed no docs, unless a commit line says why none were needed, with the reason on that same line:</p>
+<pre><code>Docs-none: only test fixtures changed</code></pre>
+<p>Docs edited but not committed do not count, because the pull request carries only commits.
+The check only proves the docs moved; the reviewer judges whether they are right.</p>
+
+<div class="callout">
+  <p><b>A fence, not a lock.</b></p>
+  <p>Both checks read the repository's files from its default branch, stay quiet in a repository without increments, and let work go if they fail themselves.
+  A command hidden inside a script file or another program can still slip past the guard, so the reviewer still judges.</p>
+</div>
+
+<details>
+  <summary>More about the limits</summary>
+  <ul>
+    <li>The guard reads each simple command with quoted text and heredoc bodies removed, so a word inside a commit message does not match.</li>
+    <li>A setting counts only when it is set on the command line itself. Neither the settings file nor an <code>export</code> in an earlier call counts.</li>
+    <li>A command held in a shell variable, run from a script file, or piped into a shell as text can slip past.</li>
+    <li>A copy whose default branch is not yet fetched does not see a setup change that was just merged.</li>
+    <li>The port range sits clear of other work. A test run on port P may open helper servers at P+100, P+200 and P+300, so runs in the 3900s and 4000s reach at most 4399, and a block's own helpers land on 4500 to 4799. A computer that uses those ports for something else sets its own start.</li>
+  </ul>
+</details>
+</section>
+
+<section id="switch-on">
+<h2>Switch it on in a repository</h2>
+<p>It works the same for a brand-new repository and for an older one that never used increments.</p>
+<ol class="steps">
+  <li class="you"><b>Once, on your computer:</b> put the runbook in Infinitary and turn on the two checks. The <a href="https://github.com/mkelk/skills/blob/master/skills/increments/GUIDE.md#before-you-start-once">guide</a> has the exact steps.</li>
+  <li class="you"><b>Make the repository a project in Infinitary.</b> It needs a default branch on its host with at least one commit.</li>
+  <li class="you"><b>Ask the first mate:</b> “Switch increments on in <i>project</i>.”</li>
+  <li><b>A setup task looks at the repository</b>: how tests run, where docs live, ports and dev servers, and what must never run from a crewmate's copy. If the repository already uses dmtix or streams, it copies their rules, so the methods can run side by side.</li>
+  <li><b>It opens one pull request</b> with the two files and one line in the repository's instructions. The description explains every line: what it is, whether it was found or chosen, and why.</li>
+  <li class="you"><b>Merge it</b>, or reply with what to change. Increments is on from that moment.</li>
+</ol>
+<p>Running the setup again is safe: it offers only what is missing or differs, and never overwrites a line a person wrote.
+To see what a repository chose, ask the first mate to “explain increments in <i>project</i>”, or open the setup view by typing “Show increments setup” in Infinitary's command search.
+To switch it off, ask the first mate; one pull request removes the folder and the line.</p>
+</section>
+
+<section id="where">
+<h2>Where it lives</h2>
+<p>The method itself lives in Infinitary on your computer, a public copy lives on GitHub, and each repository keeps only its own two files.</p>
+<figure aria-label="Where the parts of increments live">
+  <div class="fig">
+  <svg viewBox="-2 -2 884 282" role="img" aria-labelledby="f6t">
+    <title id="f6t">Infinitary's personal workspace on your computer holds the runbook, the two checks and the setup view. An update pull request copies them to the skills repository on GitHub, only when you merge it. Each repository with increments on keeps its two files on its default branch, which the crew and the checks read.</title>
+    <defs>
+      <marker id="f6a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0 L10 5 L0 10 z"/></marker>
+      <marker id="f6y" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-you" d="M0 0 L10 5 L0 10 z"/></marker>
+    </defs>
+    <rect class="n" x="0" y="16" width="320" height="150" rx="10"/>
+    <text class="b" x="18" y="44" style="font-size:14px">Infinitary, on your computer</text>
+    <text class="s m" x="18" y="62">its personal workspace</text>
+    <text x="18" y="94">Runbook: a guide, crew notes, five skills</text>
+    <text x="18" y="118">Two checks: the guard and the docs check</text>
+    <text x="18" y="142">A setup view, from command search</text>
+
+    <path class="ar-you" d="M320 91 H555" marker-end="url(#f6y)"/>
+    <text class="s y b" x="440" y="80" text-anchor="middle">one update pull request</text>
+    <text class="s y" x="440" y="110" text-anchor="middle">reaches GitHub only when you merge it</text>
+
+    <rect class="n" x="560" y="16" width="320" height="150" rx="10"/>
+    <text class="b" x="578" y="44" style="font-size:14px">Skills repository on GitHub</text>
+    <text class="mono m" x="578" y="62">skills/increments/</text>
+    <text x="578" y="94">A public copy, for sharing and history</text>
+    <text x="578" y="118">README, GUIDE and this page</text>
+    <text x="578" y="142">Changed only from the workspace</text>
+
+    <path class="ar" d="M160 166 V203" marker-end="url(#f6a)"/>
+    <text class="s m" x="172" y="190">the crew and the checks read them from the default branch</text>
+
+    <rect class="n-strong" x="0" y="206" width="880" height="60" rx="10"/>
+    <text class="b" x="440" y="231" text-anchor="middle">Each repository with increments on</text>
+    <text class="mono" x="440" y="253" text-anchor="middle">.increments/method.md   ·   .increments/shared.md</text>
+  </svg>
+  </div>
+  <figcaption>Updating the shared part never rewrites a repository's own two files.</figcaption>
+</figure>
+<p>To change increments itself, ask the first mate; a crewmate makes the change in Infinitary's workspace.
+When that leaves the GitHub copy behind, the first mate opens one update pull request in the skills repository, and nothing reaches it without your click on its merge card.
+If you decline, the copy stays as it was until the next change asks again.</p>
+
+<h3>Coming from dmtix and streams</h3>
+<div class="tablewrap">
+<table>
+  <thead><tr><th></th><th>Installed once</th><th>Each repository keeps</th><th>Switch on</th></tr></thead>
+  <tbody>
+    <tr><td>dmtix</td><td>a skill in <code>~/.claude</code></td><td><code>.tick/config.md</code></td><td><code>/dmtix bootstrap</code></td></tr>
+    <tr><td>streams</td><td>a skill in <code>~/.claude</code></td><td><code>.devmeta/streams.md</code></td><td><code>/streams init</code></td></tr>
+    <tr><td><b>increments</b></td><td>a runbook and two checks in Infinitary</td><td><code>.increments/method.md</code>, <code>.increments/shared.md</code></td><td>ask the first mate, then merge its pull request</td></tr>
+  </tbody>
+</table>
+</div>
+<div class="tablewrap">
+<table class="narrow">
+  <thead><tr><th>In dmtix and streams</th><th>In Infinitary</th></tr></thead>
+  <tbody>
+    <tr><td>the seat</td><td>the first mate</td></tr>
+    <tr><td>the streams table</td><td>the task board</td></tr>
+    <tr><td>asks</td><td>cards</td></tr>
+    <tr><td>schedules</td><td>automation rules</td></tr>
+    <tr><td>worktrees</td><td>each task's own copy</td></tr>
+    <tr><td>landing</td><td>the merge card</td></tr>
+    <tr><td>restart</td><td>program replay</td></tr>
+    <tr><td>heavy runs</td><td>the load line</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="muted">Dropped on purpose: the tk tracker, ticks and waves, retros and the learnings file, a tag per epic, hourly keep-running, the hotfix and discuss doors, terminal panes, model tiers.</p>
+</section>
+
+<section id="say">
+<h2>What to say to the first mate</h2>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>You want</th><th>Say</th></tr></thead>
+  <tbody>
+    <tr><td>increments in a repository</td><td>“Switch increments on in <i>project</i>.”</td></tr>
+    <tr><td>to know what a repository chose</td><td>“Explain increments in <i>project</i>.”</td></tr>
+    <tr><td>a new piece of work</td><td>“Plan an increment in <i>project</i>: <i>what you want</i>.”</td></tr>
+    <tr><td>to start the approved plan</td><td>approve the plan card, then the amount</td></tr>
+    <tr><td>to stop using it in a repository</td><td>“Switch increments off in <i>project</i>.”</td></tr>
+    <tr><td>to change the method itself</td><td>“Change the increments runbook: <i>what</i>.”</td></tr>
+  </tbody>
+</table>
+</div>
+</section>
+
+<footer>
+  <p>This page sums up two documents that sit beside it: the <a href="https://github.com/mkelk/skills/blob/master/skills/increments/GUIDE.md">guide</a>, step by step, and the <a href="https://github.com/mkelk/skills/blob/master/skills/increments/README.md">README</a>, which explains why it is built this way and how its parts work. Where they differ, they are right.</p>
+  <p>One file, no scripts, nothing loaded from the network: open it in any browser.</p>
+</footer>
+</main>
+</body>
+</html>
