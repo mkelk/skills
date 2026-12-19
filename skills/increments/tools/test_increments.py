@@ -4,8 +4,10 @@
 Run: python3 test_increments.py
 Uses a scratch state folder (INCREMENTS_STATE), never the real sheet.
 """
+import html
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -17,6 +19,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GUARD = os.path.join(HERE, "guard.py")
 DOCS = os.path.join(HERE, "docs_owed.py")
 SYNC = os.path.join(HERE, "sync_to_skills_repo.py")
+# The setup view's server: beside these tools in the personal workspace, under panel/ in the shared copy.
+WORKSPACE = os.path.realpath(os.path.join(HERE, "..", ".."))
+IN_WORKSPACE = os.path.isdir(os.path.join(WORKSPACE, "increments-setup"))
+PANEL_DIR = os.path.join(WORKSPACE, "increments-setup") if IN_WORKSPACE else os.path.join(os.path.dirname(HERE), "panel")
+SERVER = os.path.join(PANEL_DIR, "server.ts")
 
 SHARED = """# Increments: shared things
 
@@ -685,6 +692,85 @@ class DocsTests(unittest.TestCase):
         self.assertEqual(run(DOCS, self.ev(self.copy), self.tmp).returncode, 0)
 
 
+class ExplainerExampleTests(unittest.TestCase):
+    """The explainer's two example files: the checks read them as the page says they do."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(HERE, "explainer.html")) as f:
+            cls.page = f.read()
+
+        def plain(pid):
+            m = re.search(r'<pre id="%s"><code>(.*?)</code></pre>' % pid, cls.page, re.S)
+            return html.unescape(m.group(1)) + "\n"
+
+        cls.method, cls.shared = plain("example-method"), plain("example-shared")
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.state = os.path.join(self.tmp, "state")
+        os.makedirs(self.state)
+        with open(os.path.join(self.state, "config.json"), "w") as f:
+            json.dump({"start": 4410}, f)  # the block the page's table uses
+        self.copy = make_repo(self.tmp, "shop", {".increments/method.md": self.method,
+                                                 ".increments/shared.md": self.shared,
+                                                 "apps/web/src/cart.ts": "1", "docs/current/cart.md": "d"})
+
+    def guard(self, cmd):
+        return run(GUARD, bash(self.copy, cmd), self.state)
+
+    def test_annotated_view_shows_the_same_files(self):
+        for nid, text in (("example-method-notes", self.method), ("example-shared-notes", self.shared)):
+            block = self.page.split('id="%s"' % nid, 1)[1].split("</details>", 1)[0]
+            rows = []
+            for code in re.findall(r'<div class="ann-code"><code>(.*?)</code></div>', block, re.S):
+                lines = re.split(r'<span class="l[^"]*">', code)[1:]
+                rows.append("\n".join(html.unescape(re.sub(r"<[^>]+>", "", l)) for l in lines))
+            self.assertEqual("\n\n".join(rows) + "\n", text, nid)
+
+    def test_guard_table(self):
+        r = self.guard("pnpm shop dev")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("port block 4410", r.stderr)
+        with open(os.path.join(self.copy, ".env")) as f:
+            env = f.read()
+        self.assertIn("WEB_PORT=4410", env)
+        self.assertIn("WORKER_PORT=4411", env)
+        self.assertEqual(self.guard("pnpm shop dev").returncode, 0)
+        r = self.guard("npx playwright test")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("UI_PORT", r.stderr)
+        self.assertEqual(self.guard("UI_PORT=4412 npx playwright test").returncode, 0)
+        for cmd in ("pnpm shop deploy", "timeout 600 pnpm run shop deploy"):
+            r = self.guard(cmd)
+            self.assertEqual(r.returncode, 2, cmd)
+            self.assertIn("Only a person deploys, from the main checkout, after a merge.", r.stderr)
+        self.assertEqual(self.guard("pnpm shop test:payments").returncode, 0)
+        other = make_repo(self.tmp, "shop2", {".increments/shared.md": self.shared})
+        r = run(GUARD, bash(other, "pnpm shop test:payments"), self.state)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("'payment sandbox' is held by another copy", r.stderr)
+        self.assertEqual(self.guard("pnpm shop test").returncode, 0)
+
+    def test_docs_notes(self):
+        ev = {"tool_name": "mcp__infinitary__prepare_change", "cwd": self.copy, "tool_input": {}}
+
+        def commit(path):
+            write(self.copy, path, "2")
+            sh(self.copy, "git", "add", "-A")
+            sh(self.copy, "git", "commit", "-qm", "change")
+
+        commit("apps/web/src/cart.test.ts")
+        self.assertEqual(run(DOCS, ev, self.state).returncode, 0)  # a test alone owes no docs
+        commit("apps/web/src/cart.ts")
+        r = run(DOCS, ev, self.state)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("Repo rule: a change to behaviour", r.stderr)
+        commit("README.md")
+        self.assertEqual(run(DOCS, ev, self.state).returncode, 0)
+
+
 class SyncTests(unittest.TestCase):
     """sync_to_skills_repo.py against scratch skills clones; the workspace itself is only read."""
 
@@ -722,6 +808,35 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("stale: skills/increments/panel/old.tsx", r.stdout)
 
+    def test_manifest_origin_stays_out_of_the_copy(self):
+        self.sync("--repo", self.repo)
+        with open(os.path.join(self.repo, "skills", "increments", "panel", "manifest.json")) as f:
+            copied = json.load(f)
+        self.assertNotIn("origin", copied)
+        self.assertEqual(copied.get("title"), "Increments setup")
+        self.assertEqual(self.sync("--repo", self.repo, "--check").returncode, 0)
+
+    def test_published_drops_only_the_app_stamp(self):
+        sys.path.insert(0, HERE)
+        try:
+            import sync_to_skills_repo as mod
+        finally:
+            sys.path.remove(HERE)
+        panel = os.path.join(self.tmp, "panel")
+        self.addCleanup(setattr, mod, "PANEL", mod.PANEL)
+        mod.PANEL = panel
+        stamped = '{\n  "api": 2,\n  "title": "T",\n  "key": "\u21e7\u2318I",\n  "origin": {\n    "taskId": "abc123"\n  }\n}\n'
+        write(panel, "manifest.json", stamped)
+        out = mod.published(os.path.join(panel, "manifest.json")).decode("utf-8")
+        self.assertEqual(out, '{\n  "api": 2,\n  "title": "T",\n  "key": "\u21e7\u2318I"\n}\n')
+        clean = '{"api": 2}'
+        write(panel, "manifest.json", clean)
+        self.assertEqual(mod.published(os.path.join(panel, "manifest.json")), clean.encode())
+        write(panel, "manifest.json", "not json {")
+        self.assertEqual(mod.published(os.path.join(panel, "manifest.json")), b"not json {")
+        write(panel, "other.json", stamped)  # only the manifest is changed
+        self.assertEqual(mod.published(os.path.join(panel, "other.json")).decode("utf-8"), stamped)
+
     def test_check_names_differs_and_stale(self):
         self.sync("--repo", self.repo)
         top = os.path.join(self.repo, "skills", "increments")
@@ -749,6 +864,118 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(self.sync("--github", "file://" + self.repo).returncode, 2)
         self.assertEqual(self.sync("--check", "--github", "file://" + self.tmp + "/none").returncode, 2)
         self.assertEqual(self.sync("--check", "--repo", self.tmp).returncode, 2)
+
+
+class PublicTextTests(unittest.TestCase):
+    """The files the skills repository copies name no clone's folder and carry no app task id."""
+
+    def sources(self):
+        roots = [os.path.join(WORKSPACE, "runbooks", "increments"), HERE, PANEL_DIR] if IN_WORKSPACE else [os.path.dirname(HERE)]
+        for root in roots:
+            for d, dirs, names in os.walk(root):
+                dirs[:] = [x for x in dirs if x not in ("__pycache__", ".pytest_cache")]
+                for n in names:
+                    if not n.endswith(".pyc"):
+                        yield os.path.join(d, n)
+
+    def test_only_the_personal_workspace_is_named_under_the_fleet_folder(self):
+        # Infinitary's own personal workspace is a fixed, documented place; any other folder there is
+        # one person's clone and must not be written into the shared files.
+        pattern = re.compile(r"""infinitary/fleet/([A-Za-z0-9_.-]+)|["']fleet["']\s*,\s*["']([A-Za-z0-9_.-]+)["']""")
+        hits = []
+        for path in self.sources():
+            with open(path, encoding="utf-8", errors="replace") as f:
+                for i, line in enumerate(f, 1):
+                    for m in pattern.finditer(line):
+                        if (m.group(1) or m.group(2)) != "personal":
+                            hits.append("%s:%d: %s" % (os.path.relpath(path, WORKSPACE), i, line.strip()))
+        self.assertEqual(hits, [])
+
+    def test_published_manifest_has_no_task_id(self):
+        manifest = os.path.join(PANEL_DIR, "manifest.json")
+        if IN_WORKSPACE:
+            sys.path.insert(0, HERE)
+            try:
+                import sync_to_skills_repo as mod
+            finally:
+                sys.path.remove(HERE)
+            data = json.loads(mod.published(manifest).decode("utf-8"))
+        else:
+            with open(manifest) as f:
+                data = json.load(f)
+        self.assertNotIn("origin", data)
+        self.assertNotIn("taskId", json.dumps(data))
+
+
+DRIVER = """
+import { pathToFileURL } from "node:url";
+const [server, store, repo, command] = process.argv.slice(2);
+const { actions } = await import(pathToFileURL(server).href);
+const kept = JSON.parse(store);
+const ctx = { db: { get: async (k) => kept[k] } };
+process.stdout.write(JSON.stringify(await actions.test({ repo, command }, ctx)));
+"""
+
+
+@unittest.skipUnless(shutil.which("node") and os.path.isfile(SERVER), "needs node and the setup view's server.ts")
+class SetupViewFindsTheGuardTests(unittest.TestCase):
+    """The setup view's "Try a command" box finds guard.py wherever it sits, under a scratch home folder."""
+
+    def setUp(self):
+        self._t = tempfile.TemporaryDirectory()
+        self.tmp = self._t.name
+        self.home = os.path.join(self.tmp, "home")
+        self.fleet = os.path.join(self.home, ".config", "infinitary", "fleet")
+        os.makedirs(os.path.join(self.home, "git"))
+        self.app = make_repo(os.path.join(self.home, "git"), "app", {".increments/shared.md": SHARED})
+        write(self.tmp, "driver.mjs", DRIVER)
+
+    def tearDown(self):
+        self._t.cleanup()
+
+    def put_guard(self, folder, place):
+        target = os.path.join(folder, place, "guard.py")
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copy(GUARD, target)
+        return target
+
+    def ask(self, store=None, command="myapp deploy"):
+        env = dict(os.environ, HOME=self.home, INCREMENTS_STATE=os.path.join(self.tmp, "state"))
+        r = subprocess.run(["node", os.path.join(self.tmp, "driver.mjs"), SERVER, json.dumps(store or {}), "app", command],
+                           capture_output=True, text=True, env=env, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_finds_the_personal_workspace_guard(self):
+        self.put_guard(os.path.join(self.fleet, "personal"), os.path.join("tools", "increments"))
+        v = self.ask()
+        self.assertEqual(v["verdict"], "never", v)
+        self.assertIn("Deploys run only", v["words"])
+        self.assertEqual(self.ask(command="ls -la")["verdict"], "go")
+
+    def test_finds_the_shared_copy_in_a_listed_project_folder(self):
+        shared = os.path.join(self.home, "elsewhere", "shared")  # not one of the folders the view searches
+        self.put_guard(shared, os.path.join("skills", "increments", "tools"))
+        write(self.fleet, "personal/records/project-folders.json", json.dumps({"folders": {"SHARE": "~/elsewhere/shared"}}))
+        self.assertEqual(self.ask()["verdict"], "never")
+
+    def test_finds_the_shared_copy_in_a_clone_under_a_usual_folder(self):
+        clone = os.path.join(self.home, "code", "any-name")
+        os.makedirs(clone)
+        sh(clone, "git", "init", "-q")
+        self.put_guard(clone, os.path.join("skills", "increments", "tools"))
+        self.assertEqual(self.ask()["verdict"], "never")
+
+    def test_a_kept_guard_path_comes_first(self):
+        kept = self.put_guard(os.path.join(self.tmp, "kept"), "")
+        os.makedirs(os.path.join(self.fleet, "personal", "tools", "increments"))
+        write(self.fleet, "personal/tools/increments/guard.py", "raise SystemExit(3)\n")  # would fail if run
+        self.assertEqual(self.ask({"guard": kept})["verdict"], "never")
+
+    def test_says_so_when_no_guard_is_found(self):
+        v = self.ask()
+        self.assertEqual(v["verdict"], "unknown")
+        self.assertIn("guard (guard.py) was not found", v["why"])
 
 
 if __name__ == "__main__":

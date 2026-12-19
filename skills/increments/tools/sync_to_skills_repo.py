@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """Sync the increments runbook and checks into a clone of the skills repository.
 
-  python3 sync_to_skills_repo.py --repo ~/git/skills [--check]
+  python3 sync_to_skills_repo.py --repo <skills-clone> [--check]
   python3 sync_to_skills_repo.py --check --github [URL]
+
+<skills-clone> is the folder of a local clone of the skills repository.
 
 Copies, into <repo>/skills/increments/:
   runbooks/increments/  ->  runbook/
   tools/increments/     ->  tools/   (README.md, GUIDE.md and explainer.html go to the top)
   increments-setup/     ->  panel/   (the setup view, a personal panel)
 Stale files in those targets are removed. Never commits or pushes.
+The panel's manifest.json is copied without its "origin" entry: the app writes
+there which of its tasks last built the panel, an id that means nothing outside
+the app that wrote it and is stamped again whenever a task edits the panel.
 
 --check changes nothing. It exits 0 when the copy matches, 1 when it differs,
 2 when it could not check.
@@ -17,7 +22,7 @@ branch on GitHub (the skills repository unless URL names another), so no local
 clone is needed. It only checks; it never copies.
 """
 import argparse
-import filecmp
+import json
 import os
 import shutil
 import subprocess
@@ -45,6 +50,35 @@ def files(root):
     return sorted(out)
 
 
+PANEL = os.path.join(WORKSPACE, "increments-setup")
+PRIVATE_KEYS = ("origin",)  # manifest.json entries the app writes for itself, left out of the copy
+
+
+def published(src):
+    """The bytes the copy holds for a workspace file: the file itself, except that the panel's
+    manifest.json loses the entries in PRIVATE_KEYS. A manifest that is not JSON is copied as is."""
+    with open(src, "rb") as f:
+        data = f.read()
+    if os.path.abspath(src) != os.path.join(PANEL, "manifest.json"):
+        return data
+    try:
+        manifest = json.loads(data.decode("utf-8"))
+    except ValueError:
+        return data
+    if not isinstance(manifest, dict) or not any(k in manifest for k in PRIVATE_KEYS):
+        return data
+    for k in PRIVATE_KEYS:
+        manifest.pop(k, None)
+    return (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def same(src, target):
+    if not os.path.isfile(target):
+        return False
+    with open(target, "rb") as f:
+        return f.read() == published(src)
+
+
 def compare(repo):
     """(wanted target -> source, targets that differ, stale targets) for a skills clone."""
     dest = os.path.join(repo, "skills", "increments")
@@ -52,7 +86,7 @@ def compare(repo):
     pairs = [
         (os.path.join(WORKSPACE, "runbooks", "increments"), os.path.join(dest, "runbook")),
         (tools_src, os.path.join(dest, "tools")),
-        (os.path.join(WORKSPACE, "increments-setup"), os.path.join(dest, "panel")),
+        (PANEL, os.path.join(dest, "panel")),
     ]
     wanted = {}  # target path -> source path
     for src, dst in pairs:
@@ -68,7 +102,7 @@ def compare(repo):
         if os.path.isdir(dst):
             existing |= {os.path.join(dst, r) for r in files(dst)}
     existing |= {os.path.join(dest, n) for n in TOP if os.path.isfile(os.path.join(dest, n))}
-    diffs = sorted(t for t, s in wanted.items() if not os.path.isfile(t) or not filecmp.cmp(s, t, shallow=False))
+    diffs = sorted(t for t, s in wanted.items() if not same(s, t))
     stale = sorted(existing - set(wanted))
     return wanted, diffs, stale
 
@@ -127,7 +161,9 @@ def main():
     wanted, diffs, stale = compare(repo)
     for t in diffs:
         os.makedirs(os.path.dirname(t), exist_ok=True)
-        shutil.copy2(wanted[t], t)
+        with open(t, "wb") as f:
+            f.write(published(wanted[t]))
+        shutil.copystat(wanted[t], t)
     for t in stale:
         os.remove(t)
     print("synced %d file(s), removed %d stale; review with: git -C %s status" % (len(diffs), len(stale), repo))

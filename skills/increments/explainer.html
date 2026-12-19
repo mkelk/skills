@@ -104,6 +104,36 @@ svg .dot { fill: var(--badge); }
 .file dt { font-weight: 600; }
 .file dd { margin: 0; color: var(--fg2); }
 
+/* an annotated example file */
+.ann { border: 1px solid var(--line2); border-radius: 10px; overflow: hidden; margin: 18px 0 10px; }
+.ann > header { background: var(--panel2); border-bottom: 1px solid var(--line); padding: 10px 14px; }
+.ann > header code { background: none; border: 0; padding: 0; font-size: 15px; font-weight: 650; }
+.ann > header span { display: block; font-size: 14px; color: var(--fg2); }
+.ann-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.ann-row + .ann-row { border-top: 1px solid var(--line); }
+.ann-code { background: var(--panel); padding: 12px 14px; }
+.ann-code code { display: block; background: none; border: 0; padding: 0; font-size: 13.5px; line-height: 1.55; }
+.ann-code .l { display: block; white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 2ch; text-indent: -2ch; }
+.ann-code .l:empty::before { content: "\200b"; }
+.ann-code .h { font-weight: 700; }
+.ann-code .k { color: var(--fg2); font-weight: 600; }
+.ann-code .c { color: var(--fg3); }
+.ann-note { padding: 12px 16px; font-size: 15px; line-height: 1.55; }
+.ann-note p { margin: 0 0 8px; }
+.ann-note p:last-child { margin-bottom: 0; }
+@media (max-width: 720px) {
+  .ann-row { grid-template-columns: 1fr; }
+  .ann-note { border-top: 1px dashed var(--line); }
+}
+details pre { margin: 8px 0 4px; background: var(--bg); }
+.go { color: var(--ok); font-weight: 600; }
+.no { color: var(--stop); font-weight: 600; }
+@media (max-width: 560px) {
+  table.cmds thead { display: none; }
+  table.cmds tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  table.cmds td { display: block; border: 0; padding: 2px 0; }
+}
+
 table { border-collapse: collapse; width: 100%; margin: 14px 0; font-size: 15px; }
 th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 th { font-weight: 650; color: var(--fg2); font-size: 14px; border-bottom: 1.5px solid var(--line2); }
@@ -128,6 +158,7 @@ footer { border-top: 1px solid var(--line); margin-top: 48px; padding-top: 18px;
   .top { display: none; }
   .fig { overflow: visible; }
   details { break-inside: avoid; }
+  .ann-row { break-inside: avoid; }
 }
 </style>
 </head>
@@ -140,6 +171,7 @@ footer { border-top: 1px solid var(--line); margin-top: 48px; padding-top: 18px;
     <a href="#journey">Your three decisions</a>
     <a href="#run">The run</a>
     <a href="#files">Two files</a>
+    <a href="#example">Example files</a>
     <a href="#checks">Two checks</a>
     <a href="#switch-on">Switch it on</a>
     <a href="#where">Where it lives</a>
@@ -360,7 +392,8 @@ A repository that wants each epic to update its own docs sets <code>when: epic</
 
 <section id="files">
 <h2>Each repository's two files</h2>
-<p>Each repository decides its own details in a <code>.increments/</code> folder on its default branch.</p>
+<p>Each repository decides its own details in a <code>.increments/</code> folder on its default branch.
+The <a href="#example">example below</a> shows both files whole, with notes.</p>
 <div class="files" role="group" aria-label="The two files a repository keeps">
   <article class="file">
     <header><code>.increments/method.md</code><span>How this repository plans, tests, documents and reviews</span></header>
@@ -405,6 +438,142 @@ Any section may instead be one line, <code class="nowrap">see &lt;file&gt; → &
 </table>
 </div>
 <p>To change either file, use an ordinary pull request, or ask the first mate to. A change applies once it is merged into the default branch.</p>
+
+<h3 id="example">An example: both files for a made-up shop</h3>
+<p>Here are both files for a made-up repository: a small online shop built with <code>pnpm</code>.
+It has a web app, a background worker, a development database every copy shares, payment tests that use one sandbox, and a deploy only a person runs.
+Each section of a file has a note beside it saying what it means.</p>
+<div class="ann" id="example-method-notes" role="group" aria-label="An example method.md, with a note beside each section">
+  <header><code>.increments/method.md</code><span>How the shop plans, tests, documents and reviews</span></header>
+  <div class="ann-row">
+    <div class="ann-code"><code><span class="l h"># Increments: method</span><span class="l"></span><span class="l h">## Plans</span><span class="l"><span class="k">where:</span> docs/thoughts/&lt;date&gt;-&lt;slug&gt;.md</span></code></div>
+    <div class="ann-note"><p><b>Plans.</b> Where an approved plan is kept: one file per plan, named by its date and a few words. The run commits the plan there first, so the pull request carries it.</p><p class="muted">The top line is a title for people.</p></div>
+  </div>
+  <div class="ann-row">
+    <div class="ann-code"><code><span class="l h">## Testing</span><span class="l"><span class="k">Part tests:</span> `pnpm shop typecheck`, then `pnpm shop test --changed`; also `pnpm shop build` when the part changed apps/web/</span><span class="l"><span class="k">Whole gate:</span> `pnpm shop typecheck`, `pnpm shop test` (the whole suite), then `pnpm shop test:ui`</span></code></div>
+    <div class="ann-note"><p><b>Testing.</b> Each epic runs the quick <i>part tests</i> while it is built. The slow, complete <i>whole gate</i> runs once, after the epics are combined.</p><p class="muted">Plain words are fine here: the crew reads them, and no check does.</p></div>
+  </div>
+  <div class="ann-row">
+    <div class="ann-code"><code><span class="l h">## Docs</span><span class="l"><span class="k">code:</span> apps/, packages/, scripts/</span><span class="l"><span class="k">ignore:</span> **/*.test.ts, **/*.snap, pnpm-lock.yaml</span><span class="l"><span class="k">docs:</span> docs/current/, README.md</span><span class="l"><span class="k">Rule:</span> a change to behaviour, settings, commands or ports updates docs/current/ in the same increment</span></code></div>
+    <div class="ann-note"><p><b>Docs.</b> The docs check reads these four lines. A branch that changes a file under <code>apps/</code>, <code>packages/</code> or <code>scripts/</code> must also commit a change under <code>docs/current/</code> or to <code>README.md</code>.</p><p>Tests, snapshots and the lockfile are not code here, so a branch that changes only a test owes no docs. When the check stops a branch, it quotes the rule.</p></div>
+  </div>
+  <div class="ann-row">
+    <div class="ann-code"><code><span class="l h">## Re-document</span><span class="l"><span class="k">when:</span> increment</span><span class="l"><span class="k">At increment end:</span></span><span class="l">- Update docs/current/ for everything the increment changed.</span><span class="l">- Add a dated line to docs/changelog.md for anything a customer would notice.</span><span class="l">- If nothing a customer or operator sees changed, say so in the pull request.</span></code></div>
+    <div class="ann-note"><p><b>Re-document.</b> When the docs are brought up to date, and what that includes. <code>increment</code> means once, after all the epics.</p><p><code>epic</code> would mean each epic updates its own docs, with its steps under <code>At epic end:</code>.</p></div>
+  </div>
+  <div class="ann-row">
+    <div class="ann-code"><code><span class="l h">## Review</span><span class="l"><span class="k">increments:</span> careful</span></code></div>
+    <div class="ann-note"><p><b>Review.</b> This shop takes payments, so every run also gets Infinitary's careful review. <code>standard</code>, the default, keeps to the one independent review every run gets.</p></div>
+  </div>
+  <div class="ann-row">
+    <div class="ann-code"><code><span class="l h">## Spending</span><span class="l">- The whole gate's browser tests take about 20 minutes; count them once per run.</span><span class="l">- A part that changes apps/web/ also runs the web build, which is slow.</span></code></div>
+    <div class="ann-note"><p><b>Spending.</b> Optional notes for the first mate's cost estimate: what makes a run here cost more than usual. You still approve the amount before a run starts.</p></div>
+  </div>
+</div>
+<details>
+  <summary>The whole <code>method.md</code>, to copy</summary>
+<pre id="example-method"><code># Increments: method
+
+## Plans
+where: docs/thoughts/&lt;date&gt;-&lt;slug&gt;.md
+
+## Testing
+Part tests: `pnpm shop typecheck`, then `pnpm shop test --changed`; also `pnpm shop build` when the part changed apps/web/
+Whole gate: `pnpm shop typecheck`, `pnpm shop test` (the whole suite), then `pnpm shop test:ui`
+
+## Docs
+code: apps/, packages/, scripts/
+ignore: **/*.test.ts, **/*.snap, pnpm-lock.yaml
+docs: docs/current/, README.md
+Rule: a change to behaviour, settings, commands or ports updates docs/current/ in the same increment
+
+## Re-document
+when: increment
+At increment end:
+- Update docs/current/ for everything the increment changed.
+- Add a dated line to docs/changelog.md for anything a customer would notice.
+- If nothing a customer or operator sees changed, say so in the pull request.
+
+## Review
+increments: careful
+
+## Spending
+- The whole gate's browser tests take about 20 minutes; count them once per run.
+- A part that changes apps/web/ also runs the web build, which is slow.</code></pre>
+</details>
+<div class="ann" id="example-shared-notes" role="group" aria-label="An example shared.md, with a note beside each section">
+  <header><code>.increments/shared.md</code><span>What copies of the shop working side by side share</span></header>
+  <div class="ann-row">
+    <div class="ann-code"><code><span class="l h"># Increments: shared things</span><span class="l"></span><span class="l h">## Fresh copy</span><span class="l">- `cp .env.example .env`</span><span class="l">- `pnpm install --frozen-lockfile`</span></code></div>
+    <div class="ann-note"><p><b>Fresh copy.</b> What a crewmate's new copy of the repository runs once before anything works. A copy starts with no settings file and no installed packages.</p><p class="muted">The top line is a title for people.</p></div>
+  </div>
+  <div class="ann-row">
+    <div class="ann-code"><code><span class="l h">## Ports</span><span class="l"><span class="k">settings file:</span> .env</span><span class="l">- `WEB_PORT` = base</span><span class="l">- `WORKER_PORT` = base+1</span><span class="l c">(base+2 to base+9 stay free for a part's own browser-test server)</span></code></div>
+    <div class="ann-note"><p><b>Ports.</b> The settings file, and which ports a copy takes from its block of ten. A copy given the block at 4410 gets <code>WEB_PORT=4410</code> and <code>WORKER_PORT=4411</code> written into its <code>.env</code>.</p><p>Git must ignore that file, because the guard writes into it. The line in brackets is a note for people; the guard skips it.</p></div>
+  </div>
+  <div class="ann-row">
+    <div class="ann-code"><code><span class="l h">## Needs a block</span><span class="l">- `^pnpm shop (dev|test:ui)\b`</span><span class="l">- `^playwright test\b`</span></code></div>
+    <div class="ann-note"><p><b>Needs a block.</b> Commands that start a server, so they need ports of their own. The first one a copy runs gives it a free block; later ones reuse it.</p><p>Each line is a pattern: <code>^</code> means the command starts here, and <code>\b</code> that the word ends there. The guard sees through wrappers, so <code class="nowrap">npx playwright test</code> matches too.</p></div>
+  </div>
+  <div class="ann-row">
+    <div class="ann-code"><code><span class="l h">## Needs a setting</span><span class="l">- `^playwright test\b` needs `UI_PORT`: Without it the test server takes port 3000, the main checkout's. Put `UI_PORT=&lt;your block's base + 2&gt;` in front.</span></code></div>
+    <div class="ann-note"><p><b>Needs a setting.</b> A command that is safe only with a setting on its own command line. A browser test run without <code>UI_PORT=…</code> in front is stopped, and the crewmate gets the words after the colon.</p></div>
+  </div>
+  <div class="ann-row">
+    <div class="ann-code"><code><span class="l h">## Never from a crewmate</span><span class="l">- `^pnpm shop deploy\b`: Only a person deploys, from the main checkout, after a merge.</span><span class="l">- `^pnpm shop db:reset\b`: It wipes the development database that every copy shares.</span><span class="l">- `^docker (system |image )?prune\b`: The computer is shared. Remove only what this copy made, by its name.</span></code></div>
+    <div class="ann-note"><p><b>Never from a crewmate.</b> Commands only a person runs. The guard stops each one and gives the crewmate the words after the colon, so they say why, and what to do instead.</p></div>
+  </div>
+  <div class="ann-row">
+    <div class="ann-code"><code><span class="l h">## Other holds</span><span class="l">- `^pnpm shop test:payments\b`: payment sandbox, 30 min</span></code></div>
+    <div class="ann-note"><p><b>Other holds.</b> A single thing only one copy may use at a time. The first copy to run the payment tests holds the payment sandbox for 30 minutes; another copy is told to wait.</p></div>
+  </div>
+</div>
+<details>
+  <summary>The whole <code>shared.md</code>, to copy</summary>
+<pre id="example-shared"><code># Increments: shared things
+
+## Fresh copy
+- `cp .env.example .env`
+- `pnpm install --frozen-lockfile`
+
+## Ports
+settings file: .env
+- `WEB_PORT` = base
+- `WORKER_PORT` = base+1
+(base+2 to base+9 stay free for a part's own browser-test server)
+
+## Needs a block
+- `^pnpm shop (dev|test:ui)\b`
+- `^playwright test\b`
+
+## Needs a setting
+- `^playwright test\b` needs `UI_PORT`: Without it the test server takes port 3000, the main checkout's. Put `UI_PORT=&lt;your block's base + 2&gt;` in front.
+
+## Never from a crewmate
+- `^pnpm shop deploy\b`: Only a person deploys, from the main checkout, after a merge.
+- `^pnpm shop db:reset\b`: It wipes the development database that every copy shares.
+- `^docker (system |image )?prune\b`: The computer is shared. Remove only what this copy made, by its name.
+
+## Other holds
+- `^pnpm shop test:payments\b`: payment sandbox, 30 min</code></pre>
+</details>
+
+<p id="example-guard">Here is what the guard does when one crewmate's copy of the shop runs these commands, in this order.</p>
+<div class="tablewrap">
+<table class="cmds">
+  <thead><tr><th>The copy runs</th><th>The guard</th></tr></thead>
+  <tbody>
+    <tr><td><code>pnpm shop dev</code></td><td>Holds it back once to give the copy its own block, here 4410, and writes <code>WEB_PORT=4410</code> and <code>WORKER_PORT=4411</code> into <code>.env</code>. Run again, it <span class="go">runs</span>.</td></tr>
+    <tr><td><code>npx playwright test</code></td><td><span class="no">Stops it</span>: run it again with <code>UI_PORT=…</code> in front.</td></tr>
+    <tr><td><code class="nowrap">UI_PORT=4412 npx playwright test</code></td><td><span class="go">Runs</span>, on the block the copy already holds.</td></tr>
+    <tr><td><code>pnpm shop deploy</code></td><td><span class="no">Stops it</span>, with the reason “Only a person deploys, from the main checkout, after a merge.”</td></tr>
+    <tr><td><code class="nowrap">timeout 600 pnpm run shop deploy</code></td><td><span class="no">Stops it</span> the same way: the guard sees through <code>timeout</code> and <code>run</code>.</td></tr>
+    <tr><td><code>pnpm shop test:payments</code></td><td><span class="go">Runs</span>, and holds the payment sandbox for 30 minutes. Another copy that runs it meanwhile is <span class="no">stopped</span> until then.</td></tr>
+    <tr><td><code>pnpm shop test</code></td><td><span class="go">Runs</span>: no line names it.</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="muted">Both files are made up for this page. A real repository's files come from the setup task, which reads the repository and explains every line in its pull request.</p>
 </section>
 
 <section id="checks">
