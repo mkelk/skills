@@ -115,7 +115,7 @@ Nothing is written to the repository yet.
 
 Reply on the plan card to change anything. Approve it when it is right.
 Approving files one task, "Run increment *name*", that carries the whole plan.
-The first mate then estimates the run's cost and asks you to approve that amount on a card of its own. Your click sets the run's spending limit and starts the run; until then it waits.
+The first mate then estimates the run's cost and asks you to approve that amount on a card of its own. Your click sets the run's spending limit and starts the run; until then it waits. The approved amount covers every step of the run: the epic steps, the checks, shipping and the review included, because the first mate moves them under the run.
 
 ### 3. The run: nothing for you to do
 
@@ -181,6 +181,13 @@ They are a fence, not a lock: the reviewer still judges.
 Change `.increments/method.md` or `.increments/shared.md` through an ordinary pull request, or ask the first mate to.
 A change applies once it is merged into the default branch.
 The formats are in the [increment-setup skill](runbook/skills/increment-setup/SKILL.md).
+
+### 9. Issues (optional third file)
+
+Ask the first mate to switch issues on with increments in *project*. The setup adds `.increments/issues.md` (the tracker, labels, areas, flags and claim rules of that repository) in one pull request.
+Once it is merged, a plan names the ready issues it takes and the run claims them first.
+Side findings a crewmate notices outside its job go to Infinitary's Backlog, not onto the repository's issues, unless you ask.
+After a merge, Infinitary's own step says where the work landed and closes the issue on your click.
 
 ## C. Change increments itself
 

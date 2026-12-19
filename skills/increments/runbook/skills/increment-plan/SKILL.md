@@ -12,6 +12,7 @@ You write nothing in the repo. The run commits the approved plan.
 
 1. The repo's instructions (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`) and the docs map named by `.increments/method.md` → `## Docs`.
 2. `.increments/method.md` (read it from the default branch: `git show origin/<default>:.increments/method.md`) and `.increments/shared.md`. Note: where its `## Plans` says where plans live, `## Testing` for the part tests and whole gate, `## Re-document` for when, `## Review` (including `epics:`), `## Spending`.
+2b. If `.increments/issues.md` exists, follow `increment-issues`: list the ready issues for the areas the increment touches.
 3. The code the increment touches, enough to size each epic.
 4. Saved knowledge and earlier plans in the plans folder, so the plan does not repeat or contradict them.
 
@@ -32,6 +33,7 @@ One document, in the repo's plan form, with:
 - **Docs each owes**: the docs the docs map says each epic changes, re-documented once at the end of the increment unless the method file's `when:` says epic.
 - **Decisions the run may meet**, each with the default the run takes. The run never stops to ask.
 - **Size**: the parts the run will have (one per epic, one check step per group of epics, plus the plan commit, the Finish part and the done-test check part), the effort each wants (checks at high effort), and the review. Method file `epics: review` makes it two steps per group. The first mate turns this into the cost estimate it asks the captain to approve.
+- **Issues taken** (only when issues are on): the ready issues the increment takes, with their numbers, and the ready ones it leaves. The run claims them first.
 - **Risks**: shared things the run touches (ports, deploy, data).
 
 The plan lives in the card's body and the part's goal; do not write a file. The run commits it.

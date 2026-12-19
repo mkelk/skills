@@ -11,6 +11,7 @@ Check with `git show origin/<default>:.increments/method.md` or the project's fi
 With neither file on the default branch, the repo is off: do none of the below except "Switch on", and the checks do nothing there.
 The repo's two files are `.increments/method.md` (plans, tests, docs, re-documenting, review) and `.increments/shared.md` (fresh copy, ports, what needs a port block, what needs a setting on its command line, what is never a crewmate's, other holds).
 They are the repo's own, and updating this shared part never rewrites them.
+A third file, `.increments/issues.md`, is optional: it switches issue rules on (see "Issues" below). Increments does not need it, and it does nothing without `.increments/method.md`.
 
 ## Plan an increment
 
@@ -27,6 +28,9 @@ On the captain's approval of that card, file the part with `start_plan`, and do 
 2. Ask the captain to approve that amount on a decision card of your own about the run: the estimate, how you reached it, and that a run reaching it stops at a safe point and asks before spending more. Actions: approve that amount (default) and Not now. An amount the captain types under the card is their words too.
 3. On their click, set the run's cost limit to the approved amount (`update_task` `cost_limit`), then start it (`start_now`). Its goal carries the whole approved plan, verbatim, and names the `increment-run` skill.
 
+4. When the run reports the key of the program it started for the epics (it asks with `needs_firstmate` right after `start_program`), put that program under the run at once: `update_task` `parent` set to the run's key. The run's limit then covers the program, every epic step and whatever they start, and the run's Spend line shows the whole run. A program is filed with no parent, so without this move the approved amount never reaches the epic steps. If the app refuses the move, put up a decision card asking the captain to approve the rest of the amount for the program (the approved amount minus what the run has spent), and on their click set the program's `cost_limit` to it; until then it follows the project's or the app's limit.
+5. When the run reports the part that holds its finished work and cannot ship it itself, file the shipping task under the run (`parent` the run's key) with `branch_from` that part, so it and its review count against the same amount. Settle the run done once that task has merged.
+
 While your card is open the run stays queued. Not now leaves it queued; say the run waits for an amount.
 If the repo's method file says `Review` → `increments: careful`, the plan card's part carries the careful tick and the run files at the Careful level; with `standard` or no line, every increment run still gets the independent review before its merge card, because the captain chose that: ask for it when the build reports.
 The run asks nothing between your cost card and its merge card.
@@ -36,7 +40,17 @@ The run asks nothing between your cost card and its merge card.
 - Switch on: start one chore task naming the `increment-setup` skill. It opens one pull request with the two files; the captain merges it.
 - Switch off: a chore that removes the repo's `.increments/` folder and the one line the setup added to the repo's instructions.
 - Explain: an answer task naming the `increment-explain` skill, read-only.
+- - Issues on or off is the same chore; say that the third file is wanted.
 - Do not start any of these in a repo with an existing dmtix or streams setup without saying so: both can run side by side, and the new files point at theirs or copy them, as the captain chose (copy).
+
+## Issues
+
+A repo has issues on when `.increments/issues.md` exists on its default branch (check it the same way as the method file). Its facts are the repo's own: tracker, labels, areas, flags, claim command, shapes. The shared rules are in the `increment-issues` skill.
+- **Side findings** a crewmate notices outside its job go to Infinitary's Backlog as follow-ups, and you sort them. Nothing goes onto the repo's issues unless the captain asks; when they do, file it with the skill.
+- **Planning:** the plan names the ready issues it takes. When approved, the run claims them first and releases them if the run is dropped.
+- **Closing:** after a merge, Infinitary's built-in outside-work step says where the work landed and closes the issue on the captain's click. Do not build a second one.
+- **Switch on:** one chore task naming `increment-setup`, which adds `.increments/issues.md` when asked for it (one pull request). Switch off: remove that file.
+- Writes to the tracker go through the app's GitHub connection, never the shell.
 
 ## The two checks and the captain's step
 

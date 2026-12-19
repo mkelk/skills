@@ -1,11 +1,11 @@
 {
   "id": "increments",
   "name": "Increments",
-  "description": "Plan a whole increment first, run it in one go, use the repo's own test and docs rules, re-document once at the end, and keep shared things (ports, deploys) tidy. A repo switches it on with .increments/method.md and .increments/shared.md.",
+  "description": "Plan a whole increment first, run it in one go, use the repo's own test and docs rules, re-document once at the end, and keep shared things (ports, deploys) tidy. A repo switches it on with .increments/method.md and .increments/shared.md; an optional third file, .increments/issues.md, adds shared issue rules.",
   "author": "mkelk",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "firstmate": "guide.md",
-  "firstmateWhen": "you are asked to plan or run an increment, a long run or a whole feature in one go, or to switch increments on, off or explain them in a repo, or a crewmate reports that the increments runbook or checks changed and their copy on GitHub is behind.",
+  "firstmateWhen": "you are asked to plan or run an increment, a long run or a whole feature in one go, or to switch increments on, off or explain them in a repo, or to claim, file or close a repo's issues for increments, or a crewmate reports that the increments runbook or checks changed and their copy on GitHub is behind.",
   "crew": [
     {
       "file": "crew-plan.md",
@@ -47,6 +47,20 @@
       "when": {
         "place": [
           "personal"
+        ]
+      }
+    },
+    {
+      "file": "crew-issues.md",
+      "when": {
+        "kind": [
+          "plan",
+          "implement",
+          "fix",
+          "chore"
+        ],
+        "place": [
+          "project"
         ]
       }
     }

@@ -1,0 +1,43 @@
+---
+name: increment-issues
+description: File, look up, claim, release and close issues in a repo that has .increments/issues.md on its default branch. Use when an increment plan names issues, when an increment run claims or closes them, or when the captain asks for something to go onto the repo's issues.
+---
+
+# Increment issues
+
+The third increments file, `.increments/issues.md`, holds one repo's facts about its issue list; this skill holds the rules every repo shares.
+A repo has issues on when that file exists on its default branch (`git show origin/<default>:.increments/issues.md`). Without it, do none of this.
+Write to the tracker only through the app's GitHub connection, never the shell, so each write is recorded and follows the captain's consent rules. Without that connection, say so and stop.
+
+## Where a side finding goes
+
+A crewmate that notices a problem outside its own job files it as a follow-up in Infinitary's Backlog (`file_followup`); the first mate sorts it. It never writes the repo's issues on its own.
+A finding goes onto the repo's issues only when the captain asks, in their own words or on a card. The first mate then files it with this skill.
+A repo's `## When to file` section may add what to do when the captain has asked; it never turns unasked filing on.
+
+## The shared rules
+
+1. **Two kinds.** A report is something seen; a task is something decided. Use the repo's labels for each (`## Kinds`).
+2. **Look first.** Search open and closed issues for the same thing. Add new evidence to an existing issue instead of filing twice.
+3. **A report has five headings:** What I saw, Where, How to see it again, What I expected, Not checked.
+4. **A task's title starts with a short code in brackets** (`[abc]` when the repo uses codes) and its body ends with one line: `Added: <date> · Source: <who, quoted> · Target: <increment or unscheduled>` (the repo's `## Shapes` may change the line).
+5. **An optional task names the trigger** that would make it real work, and carries the repo's optional label.
+6. **Areas.** If `## Areas` says `required: yes`, give one or more of its labels.
+7. **Claim before work.** Add the repo's taken label and a comment naming the increment. A claim that fails because the issue is already taken stops that issue, not the run. If `## Claims` gives a command, use it through the repo's own instructions instead of by hand.
+8. **Release** a claim when the work is dropped: remove the taken label and comment why.
+9. **Close with where it landed:** `Landed in <increment> at <merge>`, then close. Infinitary's built-in outside-work step does this after the merge on the captain's click; do not close an issue yourself before then.
+10. **No secrets and no personal details.** One thing per issue.
+11. **Parked and owner flags.** `## Flags` names the repo's parked label (never planned while set) and its needs-the-owner label. Never plan or claim a parked issue.
+12. **Only through.** A kind listed under `## Only through` is filed with the command named there, never by hand.
+
+A section missing from the file takes the default: report label `bug`, task label `task`, no areas, the five headings, a `[abc]` title, claim by label plus comment.
+
+## Find ready issues
+
+Ready means open, a task, not taken, not parked and not waiting on the owner. List them for the areas an increment touches, newest target first, and name the numbers.
+
+## In an increment
+
+- **Plan:** read the ready list for the areas the increment touches; the plan names the issues it takes, each with its number, and what is left out.
+- **Run:** the run's first step claims the named issues. Anything the run cannot do stays claimed only until the run ends: a dropped run releases its claims.
+- **Leftovers:** a finding or a put-off choice from the run goes in the pull request story and, as a follow-up, to the Backlog. It becomes an issue only when the captain asks.

@@ -1,11 +1,11 @@
 ---
 name: increment-setup
-description: Switch increments on in a repo: detect how it tests, documents and shares resources, write .increments/method.md and .increments/shared.md, and open one pull request that explains each fact. Safe to repeat. Use when asked to switch increments on, or to add what is missing.
+description: Switch increments on in a repo: detect how it tests, documents and shares resources, write .increments/method.md and .increments/shared.md (and .increments/issues.md when issues are asked for), and open one pull request that explains each fact. Safe to repeat. Use when asked to switch increments on, or to add what is missing.
 ---
 
 # Increment setup
 
-The counterpart of dmtix `bootstrap` and streams `init`. Writes two files and one instructions line, in one pull request. Never rewrites anything else in the repo.
+The counterpart of dmtix `bootstrap` and streams `init`. Writes two files (three when issues are asked for) and one instructions line, in one pull request. Never rewrites anything else in the repo.
 
 ## 1. Detect
 
@@ -13,6 +13,7 @@ The counterpart of dmtix `bootstrap` and streams `init`. Writes two files and on
 - Docs folders and any docs map; where plans and decision records already live.
 - Test commands: package scripts, `Makefile`, `pytest`, `cargo`, `go test`, CI config; which is quick (per part), which is the epic gate (the whole gate without its slow screen, picture or device steps; propose it) and which is the whole gate.
 - Env example, dev-server and test ports, port settings; a test runner whose server takes a fixed port unless a setting names another (for Needs a setting); deploy commands and what must never run from a crewmate's copy.
+- Only when issues are asked for: the issue tracker and its labels in use (list them from the tracker), an existing issues skill or page and what it says, and any claim command. Report labels in use that nothing describes; offer them, never drop them.
 - `.tick/config.md` and `.devmeta/streams.md`: when present, the captain chose to copy their relevant sections into the new files (not point at them), so the new files stand alone. Copy only Testing, Docs, ports and never-from-a-crewmate content; leave streams' own mechanics out.
 
 ## 2. Write the files
@@ -80,6 +81,49 @@ settings file: .env
 - `<regex>`: <hold name>, <minutes> min
 ```
 
+`.increments/issues.md` (only when asked for; every section optional):
+
+```
+# Increments: issues
+
+## Tracker
+where: github <owner>/<repo>
+page: <the repo's own issues page for people, if any>
+
+## Kinds
+report: <report labels>
+task: <task label>
+optional: <label for an optional task>
+
+## Areas
+required: yes | no
+labels: <area labels>
+
+## Flags
+parked: <label for a parked issue>
+needs-owner: <label for an issue waiting on the owner>
+taken: <label for a claimed issue>
+- `<other label>`: <what it means>
+
+## Shapes
+task line: - **Added:** <date> · **Source:** <who, quoted> · **Target:** <increment or unscheduled>
+
+## Claims
+take: <command, if the repo has one>
+check: <command, if the repo has one>
+milestone: <how a milestone is named, if one per increment>
+
+## Only through
+- `<kind>`: <the command that files it>
+
+## Old codes
+see <file> → <heading>
+
+## When to file
+<the repo's words for when the captain has asked an issue to be filed>
+```
+
+Defaults: report label `bug`, task label `task`, taken label `taken`, no areas, claim by label plus comment. Side findings never go onto issues unasked: that rule is shared and not written here.
 Spending: optional. Without it the first mate still estimates each run from its parts and this project's recent task costs and asks the captain to approve the amount before the run starts; the section only adds what is particular to the repo.
 Epic gate: run after each epic's check by an increment run. Without the line, the run uses the whole gate minus its slow steps and says so.
 epics: what runs after each group of epics. `check` (the default when the line is absent): one fresh high-effort step reads the epic, fixes it, then runs the epic gate once. `review`: a read-only review step, then a fix step. `none`: no per-epic step; all checking stays at the end.
@@ -94,7 +138,7 @@ Any section may instead say `see <file> → <heading>` and nothing else; the che
 
 ## 3. Instructions line
 
-Add one line to the repo's instructions file: increments is on here, files in `.increments/`, runbook "increments" in Infinitary.
+Add one line to the repo's instructions file: increments is on here, files in `.increments/`, runbook "increments" in Infinitary. With issues on, the repo's own issues page and skill keep working until a person removes them; the story says the page and the file must say the same.
 
 ## 4. One pull request
 
@@ -102,4 +146,4 @@ One pull request, Default care. Its story explains each fact: what it is, whethe
 
 ## Safe to repeat
 
-If `.increments/` already exists, read it, show what is missing or differs from detection, and offer only that, each shown first. The `Epic gate:` and `epics:` lines count as missing when absent, and are offered with the detected epic gate and the default `epics: check`. Never overwrite a line a person wrote.
+If `.increments/` already exists, read it, show what is missing or differs from detection, and offer only that, each shown first. The `Epic gate:` and `epics:` lines count as missing when absent, and are offered with the detected epic gate and the default `epics: check`. Never overwrite a line a person wrote. Never add `.increments/issues.md` unless issues were asked for.
