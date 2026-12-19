@@ -5,7 +5,7 @@ You plan a whole piece of work with the first mate first. The crew then builds i
 Each repository decides its own details (how it tests, where its docs live, what must never run from an agent) in two small files.
 
 This guide is the how-to. The [README](README.md) explains why it is built this way and how its parts work.
-For the whole method on one page with diagrams, download [explainer.html](explainer.html) and open it in any browser.
+For the whole method on one page with diagrams, open [the explainer](https://mkelk.github.io/skills/skills/increments/explainer.html) in any browser.
 
 - [Words used here](#words-used-here)
 - [Before you start: once](#before-you-start-once)
@@ -43,7 +43,7 @@ Do this on the computer where Infinitary's first mate lives; Infinitary sends th
 
    Infinitary turns a new personal runbook on the next time it reads the workspace.
    Check it under **Settings → Runbooks → Yours**: "Increments" should be there and on.
-   The last copy line adds the setup view, a personal panel called "Increments setup". It stays off the side rail: open command search and type "Show increments setup". It reads this computer's checkouts (under `~/git` and a few other usual folders), the port sheet, and tests a typed command with `guard.py`.
+   The last copy line adds the setup view, a personal panel called "Increments setup". It stays off the side rail: open command search and type "Show increments setup". It reads each project from the folder Infinitary keeps it in, as listed in the personal workspace's `records/project-folders.json`; a project not listed is read from the most recently fetched clone of its repository (under `~/git` and a few other usual folders). It names the folder it read, reads the port sheet, and tests a typed command with `guard.py`.
 
 2. **Turn on the two checks** (recommended).
    In **Settings → General → Hooks**: turn Hooks on, press **Add a hook** twice, fill in each line of the table in the README's "Turning the checks on", then press **Turn on** for each.
