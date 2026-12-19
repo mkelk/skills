@@ -11,7 +11,7 @@ You write nothing in the repo. The run commits the approved plan.
 ## 1. Read before asking
 
 1. The repo's instructions (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`) and the docs map named by `.increments/method.md` → `## Docs`.
-2. `.increments/method.md` (read it from the default branch: `git show origin/<default>:.increments/method.md`) and `.increments/shared.md`. Note: where its `## Plans` says where plans live, `## Testing` for the part tests and whole gate, `## Re-document` for when, `## Review`, `## Spending`.
+2. `.increments/method.md` (read it from the default branch: `git show origin/<default>:.increments/method.md`) and `.increments/shared.md`. Note: where its `## Plans` says where plans live, `## Testing` for the part tests and whole gate, `## Re-document` for when, `## Review` (including `epics:`), `## Spending`.
 3. The code the increment touches, enough to size each epic.
 4. Saved knowledge and earlier plans in the plans folder, so the plan does not repeat or contradict them.
 
@@ -26,12 +26,12 @@ At most a few questions, as one card, in plain language for someone who has not 
 One document, in the repo's plan form, with:
 
 - **Goal** in the captain's own words, and **what is out**.
-- **Epics**, in order. Each has a checkable **definition of done** (an observable fact, not "implemented") and **the test that proves it**.
+- **Epics**, in order. Each has a checkable **definition of done** (an observable fact, not "implemented"), **the test that proves it**, and a one-line **check focus**: what the run's check after that epic reads hardest (data, money, concurrency, a shared type, a seam with an earlier epic). An epic of words, looks or docs only says "light": its check reads for the done-test and docs alone.
 - **Order**: which epics must follow which, which can run side by side (they must not touch the same files).
-- **Tests each runs**: the method file's part tests; the whole gate runs once at the end.
+- **Tests each runs**: the method file's part tests inside each epic; the epic test line (`Epic gate:`) once after each epic's check, on everything built so far; the slow screen, picture and device steps once at the end.
 - **Docs each owes**: the docs the docs map says each epic changes, re-documented once at the end of the increment unless the method file's `when:` says epic.
 - **Decisions the run may meet**, each with the default the run takes. The run never stops to ask.
-- **Size**: the parts the run will have (one per epic, plus the plan commit, the combine part and the check part), the effort each wants, and the review. The first mate turns this into the cost estimate it asks the captain to approve.
+- **Size**: the parts the run will have (one per epic, one check step per group of epics, plus the plan commit, the Finish part and the done-test check part), the effort each wants (checks at high effort), and the review. Method file `epics: review` makes it two steps per group. The first mate turns this into the cost estimate it asks the captain to approve.
 - **Risks**: shared things the run touches (ports, deploy, data).
 
 The plan lives in the card's body and the part's goal; do not write a file. The run commits it.

@@ -82,6 +82,8 @@ This is the same for a brand-new repository and for an older one that never used
    | Docs | the docs check stays quiet |
    | Re-document | once, at the end of the increment |
    | Review | `standard`: one independent review before every merge card |
+   | Review → `epics:` | `check`: one check step after each epic or group of epics |
+   | Testing → `Epic gate:` | the whole gate without its slow screen, picture or device steps |
    | Spending | the first mate estimates each run and asks you to approve the amount before it starts |
    | the whole `shared.md` | the guard stays quiet: no port blocks, nothing blocked |
 
@@ -99,9 +101,9 @@ It asks you at most a few questions, on one card, each with a recommended answer
 Then it shows you **one plan card** with:
 
 - the goal in your words, and what is left out;
-- the epics in order, each with a definition of done you can check and the test that proves it;
+- the epics in order, each with a definition of done you can check, the test that proves it and a one-line check focus (what its check reads hardest);
 - which epics can be built side by side;
-- the quick tests each epic runs, and the whole gate that runs once at the end;
+- the quick tests each epic runs, the epic test line that runs after each epic's check, and the slow steps that run once at the end;
 - the docs each epic owes;
 - the decisions the run may meet, each with the answer it will take, because the run never stops to ask;
 - the run's size: its parts and the review;
@@ -121,8 +123,9 @@ The run builds the whole increment without stopping between the plan card and th
 
 1. It commits the plan to the repository's plans folder.
 2. It builds the epics in order, side by side where the plan allows, running each epic's quick tests.
-3. It combines them, runs the whole gate once, and brings the docs up to date once.
-4. It checks the result against every definition of done.
+3. After each epic (or each group built side by side), before the next starts, one check step runs. A fresh crewmate at high effort reads that epic's change against its definition of done, the plan and the epic's check focus, fixes what blocks, then runs the epic test line once on everything built so far. It passes notes forward to later epics and lists the docs its epic made out of date. A check never stops the run: what it cannot fix is named in the pull request.
+4. It finishes: the slow screen, picture or device steps run once, and the docs are brought up to date once, from the checks' lists.
+5. It checks the result against every definition of done and reads every epic check's result.
 
 When it meets a decision, it takes the plan's answer and records it. An epic that is not done is reported, never hidden.
 
@@ -133,20 +136,24 @@ Before you see the result, a second crewmate reviews it on every increment run. 
 - code whose docs did not move, judged by the repository's docs map;
 - a test gate the builder did not show passing;
 - a definition of done not shown passing;
-- a decision the run took that the plan did not list.
+- a decision the run took that the plan did not list;
+- an open finding from an epic check that the pull request does not name.
+
+Each epic was already read by its own check, so this review reads everything but spends its depth where epics meet and on what the checks left open.
 
 If the repository's method file says `increments: careful`, the build also gets the careful review. The plan card shows it as the part's careful tick.
 
 ### 5. Merge
 
 You get one pull request and one merge card.
-Its description lists each epic, how its definition of done was shown, the decisions taken, the docs changed and the cost.
+Its description lists each epic, how its definition of done was shown, what each epic's check fixed and left open, the decisions taken, the docs changed and the cost.
 Merge it, or reply with what to fix.
 
 ### 6. Re-documenting
 
-By default the docs are brought up to date once, at the end of the increment (step 3 of the run), following the repository's docs map: which paths are code, which are docs, and the rule for what a change must update.
-A repository that wants each epic to update its own docs sets `when: epic` in its method file.
+By default the docs are brought up to date once, at the end of the increment (the finish step of the run), following the repository's docs map: which paths are code, which are docs, and the rule for what a change must update.
+A repository that wants each epic to update its own docs sets `when: epic` in its method file; the checks then also check each epic's docs. Otherwise each check only keeps a list of the docs its epic made out of date, and the one docs pass uses those lists.
+A repository that wants no per-epic step sets `epics: none` under `## Review`; `epics: review` makes each check two steps, a read-only review and then a fix step.
 
 ### 7. The two checks
 

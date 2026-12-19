@@ -1,4 +1,4 @@
 Increments: this applies only if the repo has `.increments/method.md` on its default branch; otherwise ignore it.
 Code whose docs did not move, judged by the method file's `## Docs` map, is a finding unless a commit says `Docs-none:` with a reason you accept.
 A test gate the method file names that the builder did not show passing is a finding.
-On an increment run, an epic's definition of done that was not shown passing is a finding, as is any decision the run took that the plan did not list as defaulted.
+On an increment run, an epic's definition of done that was not shown passing is a finding, as is any decision the run took that the plan did not list as defaulted. A check's open finding that the pull request story does not name is a finding. On a run whose epics each had a check, read each check's result first, then spend your depth where epics meet, on the Finish step's changes and on the open findings, while still reading every path; on a run with no checks (`epics: none`), read every epic at the same depth.
