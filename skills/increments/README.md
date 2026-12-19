@@ -2,13 +2,15 @@
 
 **How to use it: [GUIDE.md](GUIDE.md)**, step by step: [switching it on in a repository](GUIDE.md#a-switch-increments-on-in-a-repository) (new or existing), and [working in a repository that has it on](GUIDE.md#b-work-in-a-repository-that-has-increments-on) (plan, run, review, re-document, the two checks). This README explains why it is built this way and how its parts work.
 
+**In pictures: [explainer.html](explainer.html)**, the whole method on one page with diagrams, in plain words. It is one file with no scripts and nothing loaded from the network. GitHub shows an HTML file as its source, so download it (the "Download raw file" button) or open it from a clone, in any browser.
+
 My way of delivering work is **dmtix** (plan an increment with me, run it autonomously, keep durable records) with **streams** (one seat watching several increments side by side, sharing ports and deploys safely). Both are skills I run in Claude Code, configured in each repo by two files.
 
 **increments** is a rough equivalent that lives inside Infinitary instead, where the first mate, the task board, cards, merge cards and programs already do much of what streams and ticks do by hand. It keeps what mattered and drops the rest.
 
 ## The six things I wanted
 
-1. **Plan the whole increment first** (dmtix `start`): goal, epics with a checkable definition of done and the test proving each, order, defaults for decisions, a spending ceiling. One plan card.
+1. **Plan the whole increment first** (dmtix `start`): goal, epics with a checkable definition of done and the test proving each, order, defaults for decisions, the run's size, which the first mate turns into a cost estimate you approve before the run starts. One plan card.
 2. **Run it in one go** (dmtix `go`): one build task carries the whole approved plan and runs the epics as parts, in order, with no stops between the plan card and the merge card. One pull request, one merge click.
 3. **Use the repo's own test information**: the repo says which tests a part runs and which is the whole gate.
 4. **Use the repo's own docs**: the repo says where its docs live and which paths are code.
@@ -27,17 +29,20 @@ Updating the shared part never rewrites a repo's own files. A repo is "on" exact
 
 ## The shared part (this folder, kept in Infinitary; a synced copy lives in the skills repo)
 
-- **Runbook** `runbooks/increments/`: a first-mate guide (plan as one plan task, run as one build task with the cost limit set to the approved ceiling, switch on/off/explain, keep the GitHub copy up to date), four short crew sections (plan, build, review, and one for workspace tasks that change increments itself), and five skills:
+- **Runbook** `runbooks/increments/`: a first-mate guide (plan as one plan task, run as one build task whose cost limit is the estimate the captain approved on the first mate's card, switch on/off/explain, keep the GitHub copy up to date), four short crew sections (plan, build, review, and one for workspace tasks that change increments itself), and five skills:
   - `increment-plan` ≈ dmtix `start`
   - `increment-run` ≈ dmtix `go` (a program: commit the plan, one part per epic, combine with the whole gate and the re-document pass, check every done-test, one pull request)
   - `increment-setup` ≈ dmtix `bootstrap` + streams `init`
   - `increment-explain` ≈ dmtix `explain`
   - `increment-sync`: update this copy in the skills repo, as one pull request on a merge card
+- **Explainer** `explainer.html`: the method on one page for someone new to it, drawn from this README and the guide. Keep it true to them when either changes.
 - **Two checks** `tools/increments/`, plain Python 3, no dependencies:
-  - `guard.py`: before every Bash call. Hands out a port block from one per-computer sheet, writes the copy's port settings, stops commands the repo marks "never from a crewmate" (for example `myapp deploy`), holds named single things for a time limit.
-  - `docs_owed.py`: before `prepare_change`, `open_change`, `show_merge_card`. Stops a branch that moved code but no docs, unless a commit line says `Docs-none: <reason>`.
+  - `guard.py`: before every Bash call. Hands out a port block from one per-computer sheet, writes the copy's port settings (and writes them back when a later step replaced that file), stops commands the repo marks "never from a crewmate" (for example `myapp deploy`) and commands the repo says need a setting when their command line lacks it (for example `npx playwright test` with no `UI_PORT=…` in front), holds named single things for a time limit.
+  - `docs_owed.py`: before `prepare_change`, `open_change`, `show_merge_card`. Stops a branch that moved code but committed no docs, unless a commit line says `Docs-none: <reason>` with the reason on that same line. Docs edited but not committed do not count, because the pull request carries only commits.
   Both read the repo's files from its **default branch**, not the crewmate's copy, so editing the copy cannot loosen them (the copy's own git refs are still the crewmate's), and both do nothing in a repo without the files.
   `test_increments.py` tests both against scratch git repositories.
+
+- **Setup view** `increments-setup/` (copied to `panel/` in the skills repo): a personal panel with one command in command search, "Show increments setup". For a project it shows, from the checkout's default branch, which of the 12 sections the repo set and which are left at the default, this computer's port blocks, and a box that tests a typed command against the repo's rules. It reads only: nothing is run, no block is taken (it asks `guard.py explain`), and a fetch happens only when its button is pressed.
 
 ### What Infinitary replaces
 
@@ -46,9 +51,9 @@ Dropped: the tk tracker, ticks and waves, retros and the learnings file, a tag p
 
 ## A repo's two files
 
-`.increments/method.md`: `## Plans`, `## Testing` (`Part tests:`, `Whole gate:`), `## Docs` (`code:`, `ignore:`, `docs:`, `Rule:` lines the docs check reads), `## Re-document` (`when: epic|increment`, `At epic end:`, `At increment end:`), `## Review` (`increments: careful | standard`).
+`.increments/method.md`: `## Plans`, `## Testing` (`Part tests:`, `Whole gate:`), `## Docs` (`code:`, `ignore:`, `docs:`, `Rule:` lines the docs check reads), `## Re-document` (`when: epic|increment`, `At epic end:`, `At increment end:`), `## Review` (`increments: careful | standard`), `## Spending` (optional, prose).
 
-`.increments/shared.md`: `## Fresh copy`, `## Ports` (`settings file:` and `` - `WEB_PORT` = base+1 `` lines), `## Needs a block`, `## Never from a crewmate` (`` - `regex`: the repo's words ``), `## Other holds` (`` - `regex`: name, 30 min ``).
+`.increments/shared.md`: `## Fresh copy`, `## Ports` (`settings file:` and `` - `WEB_PORT` = base+1 `` lines), `## Needs a block`, `## Needs a setting` (`` - `regex` needs `UI_PORT`: the repo's words ``), `## Never from a crewmate` (`` - `regex`: the repo's words ``), `## Other holds` (`` - `regex`: name, 30 min ``).
 
 Any section may instead be one line, `see <file> → <heading>`, to point at text that already exists (for example the repo's instructions). The full formats are in `increment-setup`'s skill.
 
@@ -63,12 +68,20 @@ Infinitary runs no hook until its person turns it on. In **Settings → General 
 
 `<workspace>` is the personal workspace folder (`~/.config/infinitary/fleet/personal`). Use Infinitary's own Hooks list, not `~/.claude/settings.json`: that list reaches crewmates only, so my own Claude Code sessions (the streams among them) are not gated and do not take blocks from crewmates' range.
 
-Port sheet: `~/.local/state/increments/ports.json` per computer; optional `config.json` there sets `start`, `blocks`, `size`, `ttl_hours` (default 4300, 10, 10, 12). A block is free again when its copy folder is gone, its time passed, or its crewmate's registered stop ran `guard.py release <copy>`.
+Port sheet: `~/.local/state/increments/ports.json` per computer; optional `config.json` there sets `start`, `blocks`, `size`, `ttl_hours` (default 4400, 10, 10, 12).
+The default range, 4400 to 4499, stays clear of what other runs on the computer listen on. A UI run on port P can also open helper servers on P+100, P+200 and P+300 (an analytics double, a second app server, a metrics server, say). Streams anywhere in 3900 to 4099 therefore reach at most 4399, and a block's own extra servers land on 4500 to 4799. A computer whose other work uses 4400 to 4799 sets its own `start`.
+A block is free again when its copy folder is gone, its time passed, or its crewmate's registered stop ran `guard.py release <copy>`.
 
 ## Limits, said plainly
 
-- The guard matches regular expressions against the whole command text. A command hidden inside a script, or a pattern word inside a commit message, can slip past or false-alarm. It is a fence, not a lock; the reviewer still judges.
-- A pattern is matched per simple command (split on `&&`, `;`, `|`, newline) with quoted text and heredocs removed; `bash -c "..."` is read through. A stale default branch in the copy (not yet fetched) hides a just-merged setup change.
+- The guard matches regular expressions against each simple command (split on `&&`, `;`, `|`, newline and subshell parentheses, with each command substitution read as a command of its own), with quoted text and heredoc bodies removed, so a pattern word inside a commit message does not match.
+- It reads a command through what wraps it, so a pattern written for the plain command (`^pnpm myapp deploy`) also catches its wrapped forms: leading settings (`X=1`), the load line (`infinitary-load-axi run … --`), `env`, `timeout`, `nice`, `nohup`, `time`, `sudo`, `xargs`, `bash -c "…"`, `eval`, a heredoc fed to a shell, subshells and `$(…)`. A package script called another way (`pnpm run x`, `pnpm -s x`, `npm run x`, `yarn x`) is also read as `pnpm x`; a package binary (`npx x`, `pnpm exec x`, `node_modules/.bin/x`) as `x` and `pnpm exec x`; a script's own command line (`npx tsx scripts/myapp.ts deploy` for `"myapp": "tsx scripts/myapp.ts"`) as the script; and a script called by name, also through `--filter` or from its package folder, as its own command line. Scripts come from `package.json` on the default branch and in the copy; both only add readings.
+- Each reading keeps the settings in force for it, which is what `## Needs a setting` checks: `X=1` in front of the command or of what wraps it, `env` and `cross-env X=1` (`env -i` and `-u` take them away), and `export X=1` earlier in the same call. A pattern sees one reading at a time, and the reading with the settings taken off never shows them, so a rule that needs a setting is written there, not as a lookahead under `## Never from a crewmate`. A setting counts only when it is non-empty and on the command line: neither the settings file nor an earlier call's `export` counts, and a bare `X=1;` counts only once exported. The check leans open: an `export` inside a subshell or a pipeline still counts for the commands after it.
+- A command substitution stays inside its word, so `UI_PORT=$(cat port) cmd` is one command that sets `UI_PORT`.
+- A command hidden inside a script file or a program (`python3 -c`), held in a shell variable, or piped into a shell as text can still slip past. It is a fence, not a lock; the reviewer still judges.
+- A block's lines are checked, and written back if lost or changed, only when the copy runs another command that needs a block; a command not listed there runs with whatever the settings file holds.
+- The stop that hands out a block opens by saying the same command is allowed next time, because Infinitary adds its own "do not work around it, or report that it is blocked" lines under every hook stop.
+- A stale default branch in the copy (not yet fetched) hides a just-merged setup change.
 - A block's release depends on the registered stop reaching the kept copy of `guard.py`; if it does not, the block frees itself after its time limit (12 hours) or when the copy's folder is gone.
 - Both checks fail open: an internal error lets the call go and says so.
 - Without Hooks on, the guidance still applies but nothing enforces it.
@@ -78,7 +91,7 @@ Port sheet: `~/.local/state/increments/ports.json` per computer; optional `confi
 
 Infinitary's workspace is the working copy; `mkelk/skills` (`skills/increments/`) holds a copy for sharing and history. Every change to the runbook or checks is offered there, with no step to remember:
 
-1. A crewmate whose task changed `runbooks/increments/` or `tools/increments/` runs, before its report, the check below against GitHub (a throwaway shallow clone; it changes nothing).
+1. A crewmate whose task changed `runbooks/increments/`, `tools/increments/` or `increments-setup/` runs, before its report, the check below against GitHub (a throwaway shallow clone; it changes nothing).
 2. If the copy is behind, it says so and tells the first mate, which starts one update task in the skills repo (or steers the open one) with the `increment-sync` skill.
 3. That task copies the files, runs the repo's leak-check and size-check, opens one pull request and shows the merge card. Nothing reaches `master` without that click; declining leaves the copy as it was until the next change asks again.
 
@@ -90,4 +103,4 @@ python3 tools/increments/sync_to_skills_repo.py --repo ~/git/skills          # c
 python3 tools/increments/sync_to_skills_repo.py --repo ~/git/skills --check  # exit 1 if they differ
 ```
 
-The script touches only `skills/increments/` and never commits or pushes. `README.md` and `GUIDE.md` go to the top of that folder.
+The script touches only `skills/increments/` and never commits or pushes. `README.md`, `GUIDE.md` and `explainer.html` go to the top of that folder.

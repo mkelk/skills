@@ -5,7 +5,7 @@ description: Update the increments copy in the skills repository (github.com/mke
 
 # Increment sync
 
-The shared increments part (the runbook and its checks) lives in Infinitary's personal workspace, `~/.config/infinitary/fleet/personal`, in `runbooks/increments/` and `tools/increments/`.
+The shared increments part (the runbook and its checks) lives in Infinitary's personal workspace, `~/.config/infinitary/fleet/personal`, in `runbooks/increments/`, `tools/increments/` and `increments-setup/` (the setup view, a personal panel).
 The skills repository keeps a copy in `skills/increments/` for sharing and history. It is public.
 You work in a copy of the skills repository, on the computer that holds that workspace. Call the workspace `WS` below.
 

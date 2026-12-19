@@ -5,6 +5,7 @@ You plan a whole piece of work with the first mate first. The crew then builds i
 Each repository decides its own details (how it tests, where its docs live, what must never run from an agent) in two small files.
 
 This guide is the how-to. The [README](README.md) explains why it is built this way and how its parts work.
+For the whole method on one page with diagrams, download [explainer.html](explainer.html) and open it in any browser.
 
 - [Words used here](#words-used-here)
 - [Before you start: once](#before-you-start-once)
@@ -33,14 +34,16 @@ Do this on the computer where Infinitary's first mate lives; Infinitary sends th
    ```sh
    WS=~/.config/infinitary/fleet/personal
    git clone --depth 1 https://github.com/mkelk/skills.git /tmp/skills
-   mkdir -p "$WS/runbooks/increments" "$WS/tools/increments"
+   mkdir -p "$WS/runbooks/increments" "$WS/tools/increments" "$WS/increments-setup"
    cp -R /tmp/skills/skills/increments/runbook/. "$WS/runbooks/increments/"
    cp -R /tmp/skills/skills/increments/tools/. "$WS/tools/increments/"
-   cp /tmp/skills/skills/increments/README.md /tmp/skills/skills/increments/GUIDE.md "$WS/tools/increments/"
+   cp /tmp/skills/skills/increments/README.md /tmp/skills/skills/increments/GUIDE.md /tmp/skills/skills/increments/explainer.html "$WS/tools/increments/"
+   cp -R /tmp/skills/skills/increments/panel/. "$WS/increments-setup/"
    ```
 
    Infinitary turns a new personal runbook on the next time it reads the workspace.
    Check it under **Settings → Runbooks → Yours**: "Increments" should be there and on.
+   The last copy line adds the setup view, a personal panel called "Increments setup". It stays off the side rail: open command search and type "Show increments setup". It reads this computer's checkouts (under `~/git` and a few other usual folders), the port sheet, and tests a typed command with `guard.py`.
 
 2. **Turn on the two checks** (recommended).
    In **Settings → General → Hooks**: turn Hooks on, press **Add a hook** twice, fill in each line of the table in the README's "Turning the checks on", then press **Turn on** for each.
@@ -79,6 +82,7 @@ This is the same for a brand-new repository and for an older one that never used
    | Docs | the docs check stays quiet |
    | Re-document | once, at the end of the increment |
    | Review | `standard`: one independent review before every merge card |
+   | Spending | the first mate estimates each run and asks you to approve the amount before it starts |
    | the whole `shared.md` | the guard stays quiet: no port blocks, nothing blocked |
 
 Running the setup again is safe. It offers only what is missing or differs from what it finds, and never overwrites a line a person wrote.
@@ -100,7 +104,7 @@ Then it shows you **one plan card** with:
 - the quick tests each epic runs, and the whole gate that runs once at the end;
 - the docs each epic owes;
 - the decisions the run may meet, each with the answer it will take, because the run never stops to ask;
-- a spending ceiling, with the estimate behind it;
+- the run's size: its parts and the review;
 - the risks to shared things: ports, deploys, data.
 
 Nothing is written to the repository yet.
@@ -109,7 +113,7 @@ Nothing is written to the repository yet.
 
 Reply on the plan card to change anything. Approve it when it is right.
 Approving files one task, "Run increment *name*", that carries the whole plan.
-The first mate sets that task's spending limit to the ceiling you approved.
+The first mate then estimates the run's cost and asks you to approve that amount on a card of its own. Your click sets the run's spending limit and starts the run; until then it waits.
 
 ### 3. The run: nothing for you to do
 
@@ -131,7 +135,7 @@ Before you see the result, a second crewmate reviews it on every increment run. 
 - a definition of done not shown passing;
 - a decision the run took that the plan did not list.
 
-If the repository's method file says `increments: careful`, the build also gets the careful review.
+If the repository's method file says `increments: careful`, the build also gets the careful review. The plan card shows it as the part's careful tick.
 
 ### 5. Merge
 
@@ -150,11 +154,16 @@ When Hooks is on, two small scripts watch the crew in every repository with incr
 
 - **The port and deploy guard** runs before every shell command a crewmate runs.
   It gives each copy its own block of ports, so work running side by side does not collide, and writes them into the copy's settings file.
+  If a later step replaces that file (a fresh copy copying the main checkout's settings, say), the guard writes the block's lines back before the next command that needs them.
+  Blocks come from 4400 to 4499 on each computer, clear of the extra test servers a UI run in the 3900s or 4000s opens 100, 200 and 300 ports higher.
   It stops a command the repository marks "never from a crewmate", such as a deploy.
+  It stops a command the repository says "needs a setting" when the command line does not set it, such as a test run with no `UI_PORT=…` in front, whose test server would otherwise take the main checkout's port; the same run with the setting in front goes on to get its port block.
+  It sees through what wraps a command: a deploy run through the load line, `timeout`, `env`, `bash -c "…"`, a subshell or another spelling of the same package script is stopped as well.
   It holds a named single thing, such as a shared test database, for one copy at a time, for a time limit.
-  A crewmate stopped for a port block runs the command again and gets its block.
+  A crewmate stopped for a port block runs the command again and gets its block; the stop says so in its first words, so the crewmate retries instead of reporting itself blocked.
 - **The docs check** runs before a change is prepared for a pull request.
-  It stops a branch that changed code but no docs, unless a commit line says `Docs-none:` with a reason.
+  It stops a branch that changed code but committed no docs, unless a commit line says `Docs-none:` with a reason on that same line.
+  Docs edited but not yet committed do not count, because the pull request carries only commits.
 
 Both read the repository's files from its default branch, so a crewmate cannot loosen them in its own copy.
 Both stay quiet in a repository without increments, and both let work go if they fail themselves.
@@ -168,7 +177,7 @@ The formats are in the [increment-setup skill](runbook/skills/increment-setup/SK
 
 ## C. Change increments itself
 
-The runbook and the two checks live in Infinitary's personal workspace; this folder is a copy of them.
+The runbook, the two checks and the setup view panel live in Infinitary's personal workspace; this folder is a copy of them.
 To change them, ask the first mate. A crewmate makes the change in the workspace.
 When a change there leaves this copy behind, the crewmate says so and the first mate starts one update task in this repository.
 That task copies the files over, runs this repository's leak and size checks, opens one pull request, and asks you on a merge card.

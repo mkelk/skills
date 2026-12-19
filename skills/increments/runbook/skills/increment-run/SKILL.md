@@ -59,12 +59,13 @@ Parts open no pull request. If an epic is not done, the combine part says so and
 ## Ship
 
 When the program ends you hear its result: report the check part's key as the branch, with the pull request story below, so the first mate ships one pull request from it (ship it yourself only if your tools let you). The story lists each epic, its done-test and how it was shown, the decisions taken with their defaults, the docs changed, and the cost. It names no task keys.
-Before the pull request: the docs check (`docs_owed.py`) must pass or the commit carries `Docs-none: <reason>`.
+Before the pull request: the docs check (`docs_owed.py`) must pass or a commit carries `Docs-none: <reason>`, the reason on that same line. The check counts only committed docs, so commit the re-document pass first.
 Every increment run gets the independent review before the merge card; do not skip it. Careful when method.md `increments: careful`.
 Never merge; the merge card is the captain's.
 
 ## Rules
 
 - A command listed under `## Never from a crewmate` is not run; say so instead.
-- A command that needs a port block is stopped once by the guard check and handed a block; run it again. Register its release with the `infinitary-stops-axi add` line it prints.
+- A command listed under `## Needs a setting` runs only with that setting in front of it; when the guard stops it for that, run it again with the setting, as its words say.
+- A command that needs a port block is stopped once by the guard check and handed a block; that stop is not a refusal, so run the same command again. Register its release with the `infinitary-stops-axi add` line it prints.
 - Never touch other increments' or streams' files, ports or docs beyond what the plan names.

@@ -9,7 +9,7 @@ The repo's own two files decide the details; this guide only decides who does wh
 A repo has increments on when `.increments/method.md` exists on its default branch.
 Check with `git show origin/<default>:.increments/method.md` or the project's files; never decide from a crewmate's copy.
 With neither file on the default branch, the repo is off: do none of the below except "Switch on", and the checks do nothing there.
-The repo's two files are `.increments/method.md` (plans, tests, docs, re-documenting, review) and `.increments/shared.md` (fresh copy, ports, what needs a port block, what is never a crewmate's, other holds).
+The repo's two files are `.increments/method.md` (plans, tests, docs, re-documenting, review) and `.increments/shared.md` (fresh copy, ports, what needs a port block, what needs a setting on its command line, what is never a crewmate's, other holds).
 They are the repo's own, and updating this shared part never rewrites them.
 
 ## Plan an increment
@@ -17,14 +17,19 @@ They are the repo's own, and updating this shared part never rewrites them.
 When asked to plan an increment, a long run or a whole feature in one go, start one plan task in that repo.
 Its goal names the `increment-plan` skill and carries the captain's words.
 Never plan as one plan part per epic: each part would cost a merge click.
-The plan task ends on one plan card with one implement part, "Run increment <name>", whose goal carries the whole plan, and a spending ceiling.
+The plan task ends on one plan card with one implement part, "Run increment <name>", whose goal carries the whole plan, and the run's size: its parts and the effort each wants.
 
 ## Run an increment
 
-On the captain's approval of that card, start one build task whose goal carries the whole approved plan, verbatim, and names the `increment-run` skill.
-Set its cost limit (`update_task` `cost_limit`) to the ceiling the captain approved on the plan card, so the run does not stop at the default halfway.
-If the repo's method file says `Review` → `increments: careful`, start it with a careful review; with `standard` or no line, every increment run still gets the independent review before its merge card, because the captain chose that: ask for it when the build reports.
-The run asks nothing between its two ends: the plan card and the merge card.
+On the captain's approval of that card, file the part with `start_plan`, and do not start it yet: a click on a plan card cannot set a cost limit, and the app's default would stop the run partway.
+
+1. Estimate the run's cost: each part the plan names (one per epic, plus the plan commit, the combine part and the check part) priced at what this project's recent crewmate tasks cost, plus the review, plus anything the repo's method file says under `## Spending`. Round up.
+2. Ask the captain to approve that amount on a decision card of your own about the run: the estimate, how you reached it, and that a run reaching it stops at a safe point and asks before spending more. Actions: approve that amount (default) and Not now. An amount the captain types under the card is their words too.
+3. On their click, set the run's cost limit to the approved amount (`update_task` `cost_limit`), then start it (`start_now`). Its goal carries the whole approved plan, verbatim, and names the `increment-run` skill.
+
+While your card is open the run stays queued. Not now leaves it queued; say the run waits for an amount.
+If the repo's method file says `Review` → `increments: careful`, the plan card's part carries the careful tick and the run files at the Careful level; with `standard` or no line, every increment run still gets the independent review before its merge card, because the captain chose that: ask for it when the build reports.
+The run asks nothing between your cost card and its merge card.
 
 ## Switch on, off, explain
 
@@ -45,7 +50,7 @@ The exact commands, matchers and time limits are in `tools/increments/README.md`
 
 This runbook and its two checks live in this workspace; the skills repository on GitHub (`mkelk/skills`, folder `skills/increments/`, default branch `master`) keeps a copy for sharing and history.
 The captain asked that every change here be offered there for their approval.
-A crewmate whose task changed `runbooks/increments/` or `tools/increments/` checks the copy before it reports, and tells you when the copy is behind.
+A crewmate whose task changed `runbooks/increments/`, `tools/increments/` or `increments-setup/` (the setup view panel) checks the copy before it reports, and tells you when the copy is behind.
 Then:
 
 1. If an update task is open in the skills repository, steer it to sync again on its own branch.

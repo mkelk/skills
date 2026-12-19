@@ -1,0 +1,36 @@
+{
+  "api": 2,
+  "title": "Increments setup",
+  "presence": {
+    "code": true
+  },
+  "reads": [
+    "tasks.board"
+  ],
+  "cards": {
+    "setup": {
+      "view": "setup",
+      "title": "Increments setup",
+      "width": "full",
+      "height": "fill"
+    }
+  },
+  "commands": [
+    {
+      "id": "show-setup",
+      "label": "Show increments setup",
+      "emits": "setup",
+      "key": "⇧⌘I",
+      "words": [
+        "increments",
+        "ports",
+        "guard",
+        "method",
+        "setup"
+      ]
+    }
+  ],
+  "origin": {
+    "taskId": "e5b3f7f7"
+  }
+}
