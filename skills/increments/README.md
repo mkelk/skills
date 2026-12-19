@@ -2,7 +2,7 @@
 
 **How to use it: [GUIDE.md](GUIDE.md)**, step by step: [switching it on in a repository](GUIDE.md#a-switch-increments-on-in-a-repository) (new or existing), and [working in a repository that has it on](GUIDE.md#b-work-in-a-repository-that-has-increments-on) (plan, run, review, re-document, the two checks). This README explains why it is built this way and how its parts work.
 
-**In pictures: [the explainer](https://mkelk.github.io/skills/skills/increments/explainer.html)**, the whole method on one page with diagrams, in plain words. It is one file with no scripts and nothing loaded from the network, so it opens in any browser.
+**In pictures: [the explainer](https://mkelk.github.io/skills/skills/increments/explainer.html)**, the whole method on one page with diagrams and an annotated example of a repository's two files, in plain words. It is one file with no scripts and nothing loaded from the network, so it opens in any browser.
 
 My way of delivering work is **dmtix** (plan an increment with me, run it autonomously, keep durable records) with **streams** (one seat watching several increments side by side, sharing ports and deploys safely). Both are skills I run in Claude Code, configured in each repo by two files.
 
@@ -35,7 +35,7 @@ Updating the shared part never rewrites a repo's own files. A repo is "on" exact
   - `increment-setup` ≈ dmtix `bootstrap` + streams `init`
   - `increment-explain` ≈ dmtix `explain`
   - `increment-sync`: update this copy in the skills repo, as one pull request on a merge card
-- **Explainer** `explainer.html`: the method on one page for someone new to it, drawn from this README and the guide. Keep it true to them when either changes.
+- **Explainer** `explainer.html`: the method on one page for someone new to it, drawn from this README and the guide. Keep it true to them when either changes. Its example `method.md` and `shared.md`, for a made-up shop, follow `increment-setup`'s formats; `test_increments.py` checks that the guard and the docs check read them as the page says.
 - **Two checks** `tools/increments/`, plain Python 3, no dependencies:
   - `guard.py`: before every Bash call. Hands out a port block from one per-computer sheet, writes the copy's port settings (and writes them back when a later step replaced that file), stops commands the repo marks "never from a crewmate" (for example `myapp deploy`) and commands the repo says need a setting when their command line lacks it (for example `npx playwright test` with no `UI_PORT=…` in front), holds named single things for a time limit.
   - `docs_owed.py`: before `prepare_change`, `open_change`, `show_merge_card`. Stops a branch that moved code but committed no docs, unless a commit line says `Docs-none: <reason>` with the reason on that same line. Docs edited but not committed do not count, because the pull request carries only commits.
@@ -95,12 +95,12 @@ Infinitary's workspace is the working copy; `mkelk/skills` (`skills/increments/`
 2. If the copy is behind, it says so and tells the first mate, which starts one update task in the skills repo (or steers the open one) with the `increment-sync` skill.
 3. That task copies the files, runs the repo's leak-check and size-check, opens one pull request and shows the merge card. Nothing reaches `master` without that click; declining leaves the copy as it was until the next change asks again.
 
-The skills repo must be one of Infinitary's projects for step 3. By hand:
+The skills repo must be one of Infinitary's projects for step 3. By hand, with `<skills-clone>` standing for the folder of your local clone of the skills repo:
 
 ```
-python3 tools/increments/sync_to_skills_repo.py --check --github             # compare with GitHub's master: exit 0 same, 1 behind, 2 could not check
-python3 tools/increments/sync_to_skills_repo.py --repo ~/git/skills          # copy into a clone
-python3 tools/increments/sync_to_skills_repo.py --repo ~/git/skills --check  # exit 1 if they differ
+python3 tools/increments/sync_to_skills_repo.py --check --github                # compare with GitHub's master: exit 0 same, 1 behind, 2 could not check
+python3 tools/increments/sync_to_skills_repo.py --repo <skills-clone>           # copy into a clone
+python3 tools/increments/sync_to_skills_repo.py --repo <skills-clone> --check   # exit 1 if they differ
 ```
 
-The script touches only `skills/increments/` and never commits or pushes. `README.md`, `GUIDE.md` and `explainer.html` go to the top of that folder.
+The script touches only `skills/increments/` and never commits or pushes. `README.md`, `GUIDE.md` and `explainer.html` go to the top of that folder. The panel's `manifest.json` is copied without its `origin` entry, the app's own note of which task last built the panel.

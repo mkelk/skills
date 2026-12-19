@@ -241,14 +241,40 @@ function sheet(): Sheet {
 
 // ---------- the guard's verdict ----------
 
+/**
+ * Where guard.py sits inside a folder that holds the increments checks: the personal workspace keeps
+ * it in tools/increments/, and a clone of a repository carrying the shared copy in skills/increments/tools/.
+ */
+const GUARD_PLACES = [join("tools", "increments", "guard.py"), join("skills", "increments", "tools", "guard.py")];
+
+/** Every project folder this computer lists: the store's "folders" key over records/project-folders.json. */
+async function listedFolders(ctx: Ctx): Promise<string[]> {
+  const kept = await ctx.db.get("folders");
+  const merged = { ...((json(FOLDERS_FILE).folders ?? {}) as Record<string, unknown>), ...(kept && typeof kept === "object" ? (kept as Record<string, unknown>) : {}) };
+  return Object.values(merged)
+    .filter((v): v is string => typeof v === "string" && v.length > 0)
+    .map(expand);
+}
+
+/**
+ * The guard the "Try a command" box runs. A store key "guard" (a path) comes first; else the first
+ * guard.py found in one of GUARD_PLACES under the personal workspace, then under each listed project
+ * folder, then under each clone in the usual folders. No clone's folder is named here.
+ */
 async function guardPath(ctx: Ctx): Promise<string | null> {
   const kept = await ctx.db.get("guard");
-  const candidates = [
-    typeof kept === "string" ? kept : "",
-    join(homedir(), ".config", "infinitary", "fleet", "personal", "tools", "increments", "guard.py"),
-    join(homedir(), "git", "skills", "skills", "increments", "tools", "guard.py"),
-  ].filter(Boolean);
-  return candidates.find((p) => existsSync(p)) ?? null;
+  if (typeof kept === "string" && kept && existsSync(kept)) return kept;
+  const seen = new Set<string>();
+  const look = (dirs: string[]): string | null => {
+    for (const dir of dirs) {
+      if (seen.has(dir)) continue;
+      seen.add(dir);
+      const found = GUARD_PLACES.map((place) => join(dir, place)).find((p) => existsSync(p));
+      if (found) return found;
+    }
+    return null;
+  };
+  return look([join(FLEET, "personal"), ...(await listedFolders(ctx))]) ?? look((await scan(ctx)).map((c) => c.dir));
 }
 
 export type Verdict = {
