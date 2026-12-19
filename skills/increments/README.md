@@ -29,7 +29,7 @@ Updating the shared part never rewrites a repo's own files. A repo is "on" exact
 
 ## The shared part (this folder, kept in Infinitary; a synced copy lives in the skills repo)
 
-- **Runbook** `runbooks/increments/`: a first-mate guide (plan as one plan task, run as one build task whose cost limit is the estimate the captain approved on the first mate's card, switch on/off/explain, keep the GitHub copy up to date), four short crew sections (plan, build, review, and one for workspace tasks that change increments itself), and five skills:
+- **Runbook** `runbooks/increments/`: a first-mate guide (plan as one plan task, run as one build task whose cost limit is the estimate the captain approved on the first mate's card and covers every step it starts, the epic steps, checks, shipping and review included, switch on/off/explain, keep the GitHub copy up to date), four short crew sections (plan, build, review, and one for workspace tasks that change increments itself), and five skills:
   - `increment-plan` ≈ dmtix `start`
   - `increment-run` ≈ dmtix `go` (a program: commit the plan, one part per epic, one check step after each epic or group, a Finish step with the slow gate steps and the re-document pass, check every done-test, one pull request)
   - `increment-setup` ≈ dmtix `bootstrap` + streams `init`
@@ -40,7 +40,7 @@ Updating the shared part never rewrites a repo's own files. A repo is "on" exact
   - `guard.py`: before every Bash call. Hands out a port block from one per-computer sheet, writes the copy's port settings (and writes them back when a later step replaced that file), stops commands the repo marks "never from a crewmate" (for example `myapp deploy`) and commands the repo says need a setting when their command line lacks it (for example `npx playwright test` with no `UI_PORT=…` in front), holds named single things for a time limit.
   - `docs_owed.py`: before `prepare_change`, `open_change`, `show_merge_card`. Stops a branch that moved code but committed no docs, unless a commit line says `Docs-none: <reason>` with the reason on that same line. Docs edited but not committed do not count, because the pull request carries only commits.
   Both read the repo's files from its **default branch**, not the crewmate's copy, so editing the copy cannot loosen them (the copy's own git refs are still the crewmate's), and both do nothing in a repo without the files.
-  `test_increments.py` tests both against scratch git repositories.
+  `test_increments.py` tests both against scratch git repositories. It passes both here and in the skills repo's copy (`python3 skills/increments/tools/test_increments.py`).
 
 - **Setup view** `increments-setup/` (copied to `panel/` in the skills repo): a personal panel with one command in command search, "Show increments setup". For a project it shows, from the checkout's default branch, which of the 12 sections the repo set and which are left at the default, this computer's port blocks, and a box that tests a typed command against the repo's rules. It reads only: nothing is run, no block is taken (it asks `guard.py explain`), and a fetch happens only when its button is pressed.
 
@@ -48,6 +48,10 @@ Updating the shared part never rewrites a repo's own files. A repo is "on" exact
 
 seat → first mate · streams table → task board · asks → cards · schedules → Automation rules · worktrees → each task's copy · landing → merge card · restart → program replay · heavy runs → the load line.
 Dropped: the tk tracker, ticks and waves, retros and the learnings file, a tag per epic, hourly keep-running, the hotfix and discuss doors, terminal panes, model tiers.
+
+## A third, optional file: issues
+
+`.increments/issues.md` switches shared issue rules on in a repo (the `increment-issues` skill): its tracker, kinds and labels, areas, parked and owner flags, claim command, task-line shape, anything filed only through a command, old codes. The shared rules (two kinds, look first, the five report headings, claim before work, release, "Landed in" on close, no secrets) live once in the runbook. Side findings a crewmate notices go to Infinitary's Backlog for the first mate to sort and reach a repo's issues only when the captain asks. An approved plan names the ready issues it takes, the run claims them first, and Infinitary's own outside-work step closes them after the merge.
 
 ## A repo's two files
 
@@ -102,5 +106,7 @@ python3 tools/increments/sync_to_skills_repo.py --check --github                
 python3 tools/increments/sync_to_skills_repo.py --repo <skills-clone>           # copy into a clone
 python3 tools/increments/sync_to_skills_repo.py --repo <skills-clone> --check   # exit 1 if they differ
 ```
+
+The script reads the workspace two folders above itself; `--workspace <folder>` names another one. It refuses (exit 2) a folder without `runbooks/increments/`, `tools/increments/` and `increments-setup/`, so the skills repo's own copy of the script, which has no workspace above it, cannot mistake the whole copy for stale files and delete it. Run there, the tests lay the copy out as a scratch workspace and name it with `--workspace`.
 
 The script touches only `skills/increments/` and never commits or pushes. `README.md`, `GUIDE.md` and `explainer.html` go to the top of that folder. The panel's `manifest.json` is copied without its `origin` entry, the app's own note of which task last built the panel.

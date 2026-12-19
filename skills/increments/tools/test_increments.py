@@ -24,6 +24,8 @@ WORKSPACE = os.path.realpath(os.path.join(HERE, "..", ".."))
 IN_WORKSPACE = os.path.isdir(os.path.join(WORKSPACE, "increments-setup"))
 PANEL_DIR = os.path.join(WORKSPACE, "increments-setup") if IN_WORKSPACE else os.path.join(os.path.dirname(HERE), "panel")
 SERVER = os.path.join(PANEL_DIR, "server.ts")
+# The explainer sits beside these tools in the workspace and at the top of the shared copy.
+EXPLAINER = os.path.join(HERE if IN_WORKSPACE else os.path.dirname(HERE), "explainer.html")
 
 SHARED = """# Increments: shared things
 
@@ -82,6 +84,29 @@ def make_repo(tmp, name, files):
     sh(tmp, "git", "clone", "-q", bare, copy)
     sh(copy, "git", "checkout", "-q", "-b", "inf/work")
     return os.path.realpath(copy)
+
+
+def sync_module():
+    sys.path.insert(0, HERE)
+    try:
+        import sync_to_skills_repo as mod
+    finally:
+        sys.path.remove(HERE)
+    return mod
+
+
+def workspace_from_copy(top, dest):
+    """Lay the shared copy at top (skills/increments/) out again as a personal workspace at dest,
+    the reverse of sync_to_skills_repo.py, so the sync tests can run inside the skills repository."""
+    skip = shutil.ignore_patterns("__pycache__", ".pytest_cache", "*.pyc")
+    tools = os.path.join(dest, "tools", "increments")
+    shutil.copytree(os.path.join(top, "runbook"), os.path.join(dest, "runbooks", "increments"), ignore=skip)
+    shutil.copytree(os.path.join(top, "tools"), tools, ignore=skip)
+    for name in sync_module().TOP:
+        if os.path.isfile(os.path.join(top, name)):
+            shutil.copy2(os.path.join(top, name), os.path.join(tools, name))
+    shutil.copytree(os.path.join(top, "panel"), os.path.join(dest, "increments-setup"), ignore=skip)
+    return dest
 
 
 def run(script, event, state, *extra):
@@ -697,7 +722,7 @@ class ExplainerExampleTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        with open(os.path.join(HERE, "explainer.html")) as f:
+        with open(EXPLAINER) as f:
             cls.page = f.read()
 
         def plain(pid):
@@ -772,7 +797,18 @@ class ExplainerExampleTests(unittest.TestCase):
 
 
 class SyncTests(unittest.TestCase):
-    """sync_to_skills_repo.py against scratch skills clones; the workspace itself is only read."""
+    """sync_to_skills_repo.py against scratch skills clones; the workspace itself is only read.
+    In the skills repository's copy there is no workspace above the script, so the tests lay the
+    copy out as one in a scratch folder and name it with --workspace."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ws_args = []
+        if not IN_WORKSPACE:
+            cls._ws = tempfile.TemporaryDirectory()
+            cls.addClassCleanup(cls._ws.cleanup)
+            ws = workspace_from_copy(os.path.dirname(HERE), os.path.join(cls._ws.name, "personal"))
+            cls.ws_args = ["--workspace", ws]
 
     def setUp(self):
         self._t = tempfile.TemporaryDirectory()
@@ -782,8 +818,45 @@ class SyncTests(unittest.TestCase):
     def tearDown(self):
         self._t.cleanup()
 
-    def sync(self, *args):
-        return subprocess.run([sys.executable, SYNC, *args], capture_output=True, text=True, timeout=120)
+    def sync(self, *args, script=SYNC, workspace=None):
+        ws = ["--workspace", workspace] if workspace else self.ws_args
+        return subprocess.run([sys.executable, script, *ws, *args], capture_output=True, text=True, timeout=120)
+
+    def test_workspace_names_where_the_files_come_from(self):
+        ws = os.path.join(self.tmp, "ws")
+        write(ws, "runbooks/increments/runbook.json", "{}\n")
+        write(ws, "tools/increments/guard.py", "# guard\n")
+        write(ws, "tools/increments/README.md", "# readme\n")
+        write(ws, "increments-setup/manifest.json", '{"title": "T", "origin": {"taskId": "x"}}\n')
+        self.assertEqual(self.sync("--repo", self.repo, workspace=ws).returncode, 0)
+        top = os.path.join(self.repo, "skills", "increments")
+        self.assertEqual(sorted(os.path.relpath(os.path.join(d, n), top) for d, _, ns in os.walk(top) for n in ns),
+                         ["README.md", "panel/manifest.json", "runbook/runbook.json", "tools/guard.py"])
+        with open(os.path.join(top, "panel", "manifest.json")) as f:
+            self.assertEqual(json.load(f), {"title": "T"})
+        self.assertEqual(self.sync("--repo", self.repo, "--check", workspace=ws).returncode, 0)
+        self.assertEqual(self.sync("--repo", self.repo, "--check").returncode, 1)
+
+    def test_refuses_a_folder_that_is_no_workspace(self):
+        self.assertEqual(self.sync("--repo", self.repo).returncode, 0)
+        top = os.path.join(self.repo, "skills", "increments")
+        before = sorted(os.listdir(top))
+        empty = os.path.join(self.tmp, "empty")
+        os.makedirs(os.path.join(empty, "tools", "increments"))
+        r = self.sync("--repo", self.repo, workspace=empty)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("increments-setup/", r.stderr)
+        self.assertEqual(self.sync("--repo", self.repo, "--check", workspace=empty).returncode, 2)
+        # The script with no workspace two folders above it, as in the skills repository's copy,
+        # refuses instead of marking the whole copy stale.
+        lone = os.path.join(self.tmp, "elsewhere", "tools", "sync.py")
+        os.makedirs(os.path.dirname(lone))
+        shutil.copy2(SYNC, lone)
+        r = subprocess.run([sys.executable, lone, "--repo", self.repo], capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn("--workspace", r.stderr)
+        self.assertEqual(sorted(os.listdir(top)), before)
+        self.assertEqual(self.sync("--repo", self.repo, "--check").returncode, 0)
 
     def test_copy_then_check_matches(self):
         self.assertEqual(self.sync("--repo", self.repo, "--check").returncode, 1)
@@ -817,11 +890,7 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(self.sync("--repo", self.repo, "--check").returncode, 0)
 
     def test_published_drops_only_the_app_stamp(self):
-        sys.path.insert(0, HERE)
-        try:
-            import sync_to_skills_repo as mod
-        finally:
-            sys.path.remove(HERE)
+        mod = sync_module()
         panel = os.path.join(self.tmp, "panel")
         self.addCleanup(setattr, mod, "PANEL", mod.PANEL)
         mod.PANEL = panel
@@ -894,17 +963,111 @@ class PublicTextTests(unittest.TestCase):
     def test_published_manifest_has_no_task_id(self):
         manifest = os.path.join(PANEL_DIR, "manifest.json")
         if IN_WORKSPACE:
-            sys.path.insert(0, HERE)
-            try:
-                import sync_to_skills_repo as mod
-            finally:
-                sys.path.remove(HERE)
-            data = json.loads(mod.published(manifest).decode("utf-8"))
+            data = json.loads(sync_module().published(manifest).decode("utf-8"))
         else:
             with open(manifest) as f:
                 data = json.load(f)
         self.assertNotIn("origin", data)
         self.assertNotIn("taskId", json.dumps(data))
+
+
+RUNBOOK = os.path.join(WORKSPACE, "runbooks", "increments") if IN_WORKSPACE else os.path.join(os.path.dirname(HERE), "runbook")
+
+
+def read_text(*parts):
+    with open(os.path.join(RUNBOOK, *parts), encoding="utf-8") as f:
+        return f.read()
+
+
+class IssuesFileTests(unittest.TestCase):
+    """The third increments file, .increments/issues.md: its skill, setup format, crew line and public text."""
+
+    def test_runbook_names_the_crew_file_and_it_exists(self):
+        manifest = json.loads(read_text("runbook.json"))
+        files = [c["file"] for c in manifest["crew"]]
+        self.assertIn("crew-issues.md", files)
+        for name in files:
+            self.assertTrue(os.path.isfile(os.path.join(RUNBOOK, name)), name)
+        self.assertIn(".increments/issues.md", manifest["description"])
+
+    def test_skill_has_frontmatter_and_the_shared_rules(self):
+        text = read_text("skills", "increment-issues", "SKILL.md")
+        self.assertTrue(text.startswith("---\nname: increment-issues\n"))
+        self.assertRegex(text, r"(?m)^description: .+")
+        for rule in ("Look first", "five headings", "Claim before work", "Release", "Landed in", "No secrets",
+                     "Only through", "Ready means"):
+            self.assertIn(rule, text)
+
+    def test_side_findings_go_to_the_backlog_not_the_issues(self):
+        for path in (("skills", "increment-issues", "SKILL.md"), ("crew-issues.md",), ("guide.md",),
+                     ("skills", "increment-run", "SKILL.md")):
+            text = read_text(*path)
+            self.assertIn("Backlog", text, path)
+        skill = read_text("skills", "increment-issues", "SKILL.md")
+        self.assertIn("file_followup", skill)
+        self.assertIn("only when the captain asks", skill)
+        self.assertIn("never turns unasked filing on", skill)
+        self.assertNotIn("anything noted for later becomes", skill.lower())
+
+    def test_off_without_the_file(self):
+        for path in (("crew-issues.md",), ("skills", "increment-issues", "SKILL.md")):
+            self.assertIn("`.increments/issues.md`", read_text(*path))
+        self.assertIn("this applies only if the repo has `.increments/issues.md`", read_text("crew-issues.md"))
+
+    def test_setup_format_lists_every_section_the_skill_reads(self):
+        setup = read_text("skills", "increment-setup", "SKILL.md")
+        block = setup.split("# Increments: issues", 1)[1].split("```", 1)[0]
+        sections = re.findall(r"(?m)^## (.+)$", block)
+        self.assertEqual(sections, ["Tracker", "Kinds", "Areas", "Flags", "Shapes", "Claims", "Only through",
+                                    "Old codes", "When to file"])
+        skill = read_text("skills", "increment-issues", "SKILL.md")
+        for name in ("## Kinds", "## Areas", "## Flags", "## Shapes", "## Claims", "## Only through", "## When to file"):
+            self.assertIn(name, skill)
+
+    def test_plan_run_explain_and_setup_know_the_file(self):
+        for skill in ("increment-plan", "increment-run", "increment-explain", "increment-setup"):
+            self.assertIn("issues", read_text("skills", skill, "SKILL.md"), skill)
+        self.assertIn("claim", read_text("skills", "increment-run", "SKILL.md"))
+        self.assertIn("Issues taken", read_text("skills", "increment-plan", "SKILL.md"))
+
+    def test_the_two_checks_ignore_the_file(self):
+        # Adding the third file must not change either check: they read only method.md and shared.md.
+        for script in (GUARD, DOCS):
+            with open(script, encoding="utf-8") as f:
+                self.assertNotIn("issues.md", f.read())
+
+    @staticmethod
+    def leak_hits(root):
+        # Home folders as a group and F[H] as a class, so this line holds nothing the skills repo's leak check flags.
+        bad = re.compile(r"/(?:home|Users)/|\b(?:SCR|PERS|F[H])-\d+\b|\bBRB-\d+\b")
+        hits = []
+        for d, _, names in os.walk(root):
+            for n in names:
+                path = os.path.join(d, n)
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    for i, line in enumerate(f, 1):
+                        if bad.search(line):
+                            hits.append("%s:%d" % (os.path.relpath(path, root), i))
+        return hits
+
+    def test_published_runbook_has_no_home_path_or_task_id(self):
+        self.assertEqual(self.leak_hits(RUNBOOK), [])
+
+    def test_leak_scan_catches_a_planted_home_path_and_task_id(self):
+        # Planted lines are joined from parts, again so this file holds none of them.
+        planted = ["/".join(["", "home", "someone", "notes"]), "/".join(["", "Users", "someone", "notes"]),
+                   "-".join(["PERS", "12"]), "-".join(["F" + "H", "7"]), "-".join(["BRB", "3"]), "a clean line"]
+        with tempfile.TemporaryDirectory() as tmp:
+            write(tmp, "skills/any/SKILL.md", "\n".join(planted) + "\n")
+            self.assertEqual(self.leak_hits(tmp), ["skills/any/SKILL.md:%d" % i for i in (1, 2, 3, 4, 5)])
+
+    @unittest.skipUnless(IN_WORKSPACE, "the proposal note lives only in the personal workspace")
+    def test_proposal_note_is_saved(self):
+        path = os.path.join(WORKSPACE, "docs", "thoughts", "2026-12-19-generic-issues-runbook.md")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn(".increments/issues.md", text)
+        self.assertIn("Backlog", text)
 
 
 DRIVER = """

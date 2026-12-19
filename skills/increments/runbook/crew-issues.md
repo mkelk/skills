@@ -1,0 +1,3 @@
+Issues: this applies only if the repo has `.increments/issues.md` on its default branch (`git show origin/<default>:.increments/issues.md`); otherwise ignore it.
+Follow the `increment-issues` skill. Something you notice outside your own job goes to Infinitary's Backlog as a follow-up (`file_followup`); never write the repo's issues for it unless the captain asked, in words you can quote.
+A plan task reads the ready issues for the areas the increment touches and names the ones it takes. A run claims those first and releases the claims if it is dropped. Never plan or claim an issue the file marks parked or waiting on the owner.

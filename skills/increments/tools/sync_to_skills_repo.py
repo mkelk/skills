@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """Sync the increments runbook and checks into a clone of the skills repository.
 
-  python3 sync_to_skills_repo.py --repo <skills-clone> [--check]
-  python3 sync_to_skills_repo.py --check --github [URL]
+  python3 sync_to_skills_repo.py --repo <skills-clone> [--check] [--workspace <folder>]
+  python3 sync_to_skills_repo.py --check --github [URL] [--workspace <folder>]
 
 <skills-clone> is the folder of a local clone of the skills repository.
+The files are read from Infinitary's personal workspace: by default the folder
+two folders above this script, or the one --workspace names. A folder without
+runbooks/increments/, tools/increments/ and increments-setup/ is refused (exit 2),
+so a run from the skills repository's own copy of this script, which has no
+workspace above it, cannot mark that whole copy stale and delete it.
 
 Copies, into <repo>/skills/increments/:
   runbooks/increments/  ->  runbook/
@@ -29,7 +34,8 @@ import subprocess
 import sys
 import tempfile
 
-WORKSPACE = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+DEFAULT_WORKSPACE = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+SOURCES = (("runbooks", "increments"), ("tools", "increments"), ("increments-setup",))  # what a workspace must hold
 DEFAULT_URL = "https://github.com/mkelk/skills.git"
 SKIP = {"__pycache__", ".pytest_cache"}
 TOP = ("README.md", "GUIDE.md", "explainer.html")  # files of tools/increments/ that go to the top of the copy
@@ -50,6 +56,18 @@ def files(root):
     return sorted(out)
 
 
+def use_workspace(path):
+    """Read the sources from the workspace at path; exit 2 when it lacks any of them."""
+    global WORKSPACE, PANEL
+    WORKSPACE = os.path.realpath(os.path.expanduser(path))
+    PANEL = os.path.join(WORKSPACE, "increments-setup")
+    missing = [os.path.join(*s) + "/" for s in SOURCES if not os.path.isdir(os.path.join(WORKSPACE, *s))]
+    if missing:
+        fail("not an Infinitary personal workspace: %s has no %s; name one with --workspace"
+             % (WORKSPACE, ", ".join(missing)))
+
+
+WORKSPACE = DEFAULT_WORKSPACE
 PANEL = os.path.join(WORKSPACE, "increments-setup")
 PRIVATE_KEYS = ("origin",)  # manifest.json entries the app writes for itself, left out of the copy
 
@@ -148,7 +166,10 @@ def main():
     where.add_argument("--github", nargs="?", const=DEFAULT_URL, metavar="URL",
                        help="check against the default branch on GitHub (default %s)" % DEFAULT_URL)
     ap.add_argument("--check", action="store_true", help="change nothing; exit 1 when the copy differs")
+    ap.add_argument("--workspace", default=DEFAULT_WORKSPACE, metavar="FOLDER",
+                    help="the personal workspace to read from (default: two folders above this script)")
     a = ap.parse_args()
+    use_workspace(a.workspace)
     if a.github is not None:
         if not a.check:
             fail("--github only checks; copy into a clone with --repo")
