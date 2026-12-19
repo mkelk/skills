@@ -10,6 +10,18 @@ type Ctx = { db: { get: (k: string) => Promise<unknown> } };
 
 const ROOTS = ["git", "code", "src", "projects", "dev", "Developer", "repos"];
 
+/** Infinitary's own folder for workspaces it keeps beside the app, such as personal and skills. */
+const FLEET = join(homedir(), ".config", "infinitary", "fleet");
+
+/**
+ * The folder Infinitary keeps each project in, by project key. The panel API hands a panel no
+ * project folders, so this computer's list is kept beside the personal workspace, outside the
+ * panel's own files: records/project-folders.json, { "folders": { "KEY": "~/path" } }. A store key
+ * "folders" ({ KEY: path }) overrides one. A project not listed falls back to the most recently
+ * fetched clone of its repository.
+ */
+const FOLDERS_FILE = join(FLEET, "personal", "records", "project-folders.json");
+
 function run(file: string, args: string[], timeout = 15000): Promise<{ ok: boolean; out: string; err: string }> {
   return new Promise((resolve) => {
     execFile(file, args, { timeout, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }, (error, stdout, stderr) => {
@@ -20,16 +32,27 @@ function run(file: string, args: string[], timeout = 15000): Promise<{ ok: boole
 
 const git = (copy: string, ...args: string[]) => run("git", ["-C", copy, ...args]);
 
+function json(path: string): Record<string, unknown> {
+  try {
+    const v = JSON.parse(readFileSync(path, "utf8"));
+    return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+const isDir = (d: string) => {
+  try {
+    return statSync(d).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
 async function roots(ctx: Ctx): Promise<string[]> {
   const kept = await ctx.db.get("roots");
-  const list = Array.isArray(kept) ? kept.filter((x): x is string => typeof x === "string") : ROOTS.map((r) => join(homedir(), r));
-  return list.filter((d) => {
-    try {
-      return statSync(d).isDirectory();
-    } catch {
-      return false;
-    }
-  });
+  const list = Array.isArray(kept) ? kept.filter((x): x is string => typeof x === "string") : [...ROOTS.map((r) => join(homedir(), r)), FLEET];
+  return list.filter(isDir);
 }
 
 /** Folders one level under each root (and the root itself) that are git checkouts. */
@@ -51,21 +74,75 @@ function clones(rootList: string[]): string[] {
   return out;
 }
 
-const last = (name: string) => name.replace(/\.git$/, "").split("/").filter(Boolean).pop() ?? name;
+const last = (name: string) => name.replace(/\/+$/, "").replace(/\.git$/, "").split(/[/:]/).filter(Boolean).pop() ?? name;
 
-/** The checkout of a project: a folder named like the repository, else one whose origin ends in its name. */
-async function locate(ctx: Ctx, repo: string): Promise<string | null> {
-  const want = last(repo).toLowerCase();
-  const all = clones(await roots(ctx));
-  const named = all.find((d) => basename(d).toLowerCase() === want);
-  if (named) return named;
-  const matches: string[] = [];
-  for (const d of all) {
-    const r = await git(d, "remote", "get-url", "origin");
-    if (r.ok && last(r.out.trim().replace(/\/+$/, "")).toLowerCase() === want) matches.push(d);
+/** When a checkout last fetched (its FETCH_HEAD), in ms; null when it never has. */
+async function fetchedAt(copy: string): Promise<number | null> {
+  try {
+    const r = await git(copy, "rev-parse", "--git-path", "FETCH_HEAD");
+    const file = r.out.trim();
+    if (!r.ok || !file) return null;
+    return statSync(file.startsWith("/") ? file : join(copy, file)).mtimeMs;
+  } catch {
+    return null;
   }
-  matches.sort((a, b) => basename(a).length - basename(b).length || a.localeCompare(b));
-  return matches[0] ?? null;
+}
+
+async function origin(copy: string): Promise<string | null> {
+  const r = await git(copy, "remote", "get-url", "origin");
+  return r.ok && r.out.trim() ? r.out.trim() : null;
+}
+
+/** Each clone's origin, kept for half a minute so reading five projects scans the folders once. */
+let scanned: { at: number; key: string; list: { dir: string; origin: string | null }[] } | null = null;
+async function scan(ctx: Ctx): Promise<{ dir: string; origin: string | null }[]> {
+  const rootList = await roots(ctx);
+  const key = rootList.join("\n");
+  if (scanned && scanned.key === key && Date.now() - scanned.at < 30_000) return scanned.list;
+  const list = await Promise.all(clones(rootList).map(async (dir) => ({ dir, origin: await origin(dir) })));
+  scanned = { at: Date.now(), key, list };
+  return list;
+}
+
+export type Located = {
+  path: string;
+  /** project: Infinitary's folder for the project; fetched: the most recently fetched clone; name: the only folder named like it. */
+  by: "project" | "fetched" | "name";
+  /** Other clones of the same repository on this computer, which were not read. */
+  others: string[];
+};
+
+const expand = (p: string) => (p.startsWith("~/") ? join(homedir(), p.slice(2)) : p.startsWith("/") ? p : join(homedir(), p));
+
+async function projectFolder(ctx: Ctx, key: string): Promise<string | null> {
+  if (!key) return null;
+  const kept = await ctx.db.get("folders");
+  const override = kept && typeof kept === "object" ? (kept as Record<string, unknown>)[key] : undefined;
+  const listed = (json(FOLDERS_FILE).folders ?? {}) as Record<string, unknown>;
+  const raw = typeof override === "string" ? override : typeof listed[key] === "string" ? (listed[key] as string) : null;
+  if (!raw) return null;
+  const dir = expand(raw);
+  return isDir(dir) && existsSync(join(dir, ".git")) ? dir : null;
+}
+
+/**
+ * The checkout of a project: Infinitary's folder for it when known; else, of the clones whose
+ * origin is the repository (or that are named like it), the most recently fetched.
+ */
+async function locate(ctx: Ctx, repo: string, key = ""): Promise<Located | null> {
+  const want = last(repo).toLowerCase();
+  const all = await scan(ctx);
+  const own = await projectFolder(ctx, key);
+  const ownOrigin = own ? await origin(own) : null;
+  const same = (c: { dir: string; origin: string | null }) =>
+    ownOrigin ? c.origin === ownOrigin || (c.origin !== null && last(c.origin).toLowerCase() === last(ownOrigin).toLowerCase()) : c.origin !== null ? last(c.origin).toLowerCase() === want : basename(c.dir).toLowerCase() === want;
+  const matches = all.filter(same).map((c) => c.dir);
+  if (own) return { path: own, by: "project", others: matches.filter((d) => d !== own) };
+  if (matches.length === 0) return null;
+  const dated = await Promise.all(matches.map(async (dir) => ({ dir, at: (await fetchedAt(dir)) ?? 0 })));
+  dated.sort((a, b) => b.at - a.at || basename(a.dir).length - basename(b.dir).length || a.dir.localeCompare(b.dir));
+  const pick = dated[0].dir;
+  return { path: pick, by: matches.length > 1 ? "fetched" : "name", others: matches.filter((d) => d !== pick) };
 }
 
 /** The default branch the guard reads: origin/HEAD, else origin/main, origin/master, main, master. */
@@ -100,6 +177,10 @@ export type Read =
       found: true;
       repo: string;
       path: string;
+      by: Located["by"];
+      others: string[];
+      /** True when the checkout has no origin: its own branch is read and nothing is fetched. */
+      local: boolean;
       ref: string;
       method: string | null;
       shared: string | null;
@@ -109,42 +190,28 @@ export type Read =
       readAt: number;
     };
 
-async function readProject(ctx: Ctx, repo: string, fetch: boolean): Promise<Read> {
-  const path = await locate(ctx, repo);
-  if (!path) return { found: false, repo, why: "no local copy of this repository was found" };
+async function readProject(ctx: Ctx, repo: string, key: string, fetch: boolean): Promise<Read> {
+  const at = await locate(ctx, repo, key);
+  if (!at) return { found: false, repo, why: "no local copy of this repository was found" };
+  const path = at.path;
+  const local = (await origin(path)) === null;
   // Only on the captain's own press: it updates the checkout's remote refs, never its files or branches.
-  if (fetch) await git(path, "fetch", "--quiet", "origin");
+  if (fetch && !local) await git(path, "fetch", "--quiet", "origin");
   const ref = await defaultRef(path);
-  if (!ref) return { found: false, repo, why: "its checkout has no default branch to read" };
+  if (!ref) return { found: false, repo, why: `its checkout in ${path} has no default branch to read` };
   const method = await show(path, ref, ".increments/method.md");
   const shared = await show(path, ref, ".increments/shared.md");
   const extra: Record<string, string | null> = {};
   for (const f of [...seeTargets(method), ...seeTargets(shared)]) {
     if (!(f in extra)) extra[f] = await show(path, ref, f);
   }
-  let fetchedAt: number | null = null;
-  try {
-    const fetchHeadRef = await git(path, "rev-parse", "--git-path", "FETCH_HEAD");
-    const file = fetchHeadRef.out.trim();
-    fetchedAt = statSync(file.startsWith("/") ? file : join(path, file)).mtimeMs;
-  } catch {
-    fetchedAt = null;
-  }
-  return { found: true, repo, path, ref, method, shared, extra, fetchedAt, readAt: Date.now() };
+  return { found: true, repo, path, by: at.by, others: at.others, local, ref, method, shared, extra, fetchedAt: local ? null : await fetchedAt(path), readAt: Date.now() };
 }
 
 // ---------- the port sheet ----------
 
 const STATE = () => process.env.INCREMENTS_STATE || join(homedir(), ".local", "state", "increments");
 
-function json(path: string): Record<string, unknown> {
-  try {
-    const v = JSON.parse(readFileSync(path, "utf8"));
-    return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
 
 export type Held = { base?: number; name: string; copy: string; until: number };
 export type Sheet = { start: number; blocks: number; size: number; ttlHours: number; holds: Held[]; other: Held[] };
@@ -194,22 +261,22 @@ export type Verdict = {
 };
 
 export const actions = {
-  /** Reads a project's checkout. Input: { repo: string, fetch?: boolean }. */
+  /** Reads a project's checkout. Input: { repo: string, key?: string, fetch?: boolean }. */
   read: async (input: unknown, ctx: Ctx): Promise<Read> => {
-    const o = (input ?? {}) as { repo?: unknown; fetch?: unknown };
+    const o = (input ?? {}) as { repo?: unknown; key?: unknown; fetch?: unknown };
     const repo = String(o.repo ?? "");
     if (!repo) return { found: false, repo, why: "no repository named" };
-    return readProject(ctx, repo, o.fetch === true);
+    return readProject(ctx, repo, typeof o.key === "string" ? o.key : "", o.fetch === true);
   },
 
   /** This computer's port sheet, read only. */
   ports: async (): Promise<Sheet> => sheet(),
 
-  /** What the guard would do with a command in a project's checkout. Input: { repo, command }. */
+  /** What the guard would do with a command in a project's checkout. Input: { repo, key?, command }. */
   test: async (input: unknown, ctx: Ctx): Promise<Verdict> => {
-    const { repo, command } = (input ?? {}) as { repo?: string; command?: string };
+    const { repo, key, command } = (input ?? {}) as { repo?: string; key?: string; command?: string };
     if (!repo || !command?.trim()) return { verdict: "unknown", why: "type a command first" };
-    const path = await locate(ctx, repo);
+    const path = (await locate(ctx, repo, typeof key === "string" ? key : ""))?.path;
     if (!path) return { verdict: "unknown", why: "no local copy of this repository was found" };
     const guard = await guardPath(ctx);
     if (!guard) return { verdict: "unknown", why: "the guard (guard.py) was not found on this computer, so a command cannot be tested" };

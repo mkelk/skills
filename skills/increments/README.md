@@ -2,7 +2,7 @@
 
 **How to use it: [GUIDE.md](GUIDE.md)**, step by step: [switching it on in a repository](GUIDE.md#a-switch-increments-on-in-a-repository) (new or existing), and [working in a repository that has it on](GUIDE.md#b-work-in-a-repository-that-has-increments-on) (plan, run, review, re-document, the two checks). This README explains why it is built this way and how its parts work.
 
-**In pictures: [explainer.html](explainer.html)**, the whole method on one page with diagrams, in plain words. It is one file with no scripts and nothing loaded from the network. GitHub shows an HTML file as its source, so download it (the "Download raw file" button) or open it from a clone, in any browser.
+**In pictures: [the explainer](https://mkelk.github.io/skills/skills/increments/explainer.html)**, the whole method on one page with diagrams, in plain words. It is one file with no scripts and nothing loaded from the network, so it opens in any browser.
 
 My way of delivering work is **dmtix** (plan an increment with me, run it autonomously, keep durable records) with **streams** (one seat watching several increments side by side, sharing ports and deploys safely). Both are skills I run in Claude Code, configured in each repo by two files.
 

@@ -12,7 +12,23 @@ type Project = { id: string; key: string; name: string; repo: string };
 /** What the server answers for one project (see server.ts). */
 type Read =
   | { found: false; repo: string; why: string }
-  | { found: true; repo: string; path: string; ref: string; method: string | null; shared: string | null; extra: Record<string, string | null>; fetchedAt: number | null; readAt: number };
+  | {
+      found: true;
+      repo: string;
+      path: string;
+      /** project: the project's own folder in Infinitary; fetched: the most recently fetched of several clones; name: the only clone. */
+      by: "project" | "fetched" | "name";
+      /** Other clones of the same repository, not read. */
+      others: string[];
+      /** No origin: its own branch is read and there is nothing to fetch. */
+      local: boolean;
+      ref: string;
+      method: string | null;
+      shared: string | null;
+      extra: Record<string, string | null>;
+      fetchedAt: number | null;
+      readAt: number;
+    };
 type Held = { base?: number; name: string; copy: string; until: number };
 type Sheet = { start: number; blocks: number; size: number; ttlHours: number; holds: Held[]; other: Held[] };
 type Verdict = { verdict: "never" | "setting" | "block" | "hold" | "go" | "unknown"; words?: string; source?: string; missing?: string[]; read_as?: string | null; why?: string };
@@ -29,6 +45,15 @@ function age(at: number, now: number): string {
 
 function hhmm(ms: number): string {
   return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+const tilde = (path: string) => path.replace(/^\/(?:home|Users)\/[^/]+/, "~");
+
+/** Which folder was read and why, for the line beside the chips. */
+function readFrom(r: Extract<Read, { found: true }>, name: string, now: number): string {
+  const why = r.by === "project" ? `${name}'s project folder` : r.by === "fetched" ? `most recently fetched of ${r.others.length + 1} clones` : null;
+  const when = r.local ? "local only" : r.fetchedAt ? `fetched ${age(r.fetchedAt, now)}` : "never fetched";
+  return [`${r.ref} in ${tilde(r.path)}`, why, when].filter(Boolean).join(" · ");
 }
 
 const isOn = (r: Read | undefined): boolean | null => (!r || !r.found ? null : r.method !== null || r.shared !== null);
@@ -72,7 +97,7 @@ export default function Setup(props: PanelProps) {
     async (p: Project, fetch = false) => {
       setBusy((n) => n + 1);
       try {
-        const r = await invoke<Read>("read", { repo: p.repo, fetch });
+        const r = await invoke<Read>("read", { repo: p.repo, key: p.key, fetch });
         setGot((cur) => ({ ...cur, [p.key]: r }));
         setFailed((cur) => {
           const { [p.key]: _gone, ...rest } = cur;
@@ -152,7 +177,7 @@ export default function Setup(props: PanelProps) {
     if (!project || !command.trim() || testing) return;
     setTesting(true);
     try {
-      const v = await invoke<Verdict>("test", { repo: project.repo, command });
+      const v = await invoke<Verdict>("test", { repo: project.repo, key: project.key, command });
       setVerdict({ key: project.key, command, v });
     } catch (e) {
       setVerdict({ key: project.key, command, v: { verdict: "unknown", why: e instanceof Error ? e.message : "the test failed" } });
@@ -195,9 +220,9 @@ export default function Setup(props: PanelProps) {
               </button>
             );
           })}
-          {found ? (
-            <span className="isv-meta">
-              {found.ref} in {found.path.replace(/^\/(?:home|Users)\/[^/]+/, "~")} · {found.fetchedAt ? `fetched ${age(found.fetchedAt, now)}` : "never fetched"}
+          {found && project ? (
+            <span className="isv-meta" title={found.others.length > 0 ? `Also cloned in ${found.others.map(tilde).join(", ")}, not read` : undefined}>
+              {readFrom(found, project.name, now)}
             </span>
           ) : null}
         </div>
@@ -207,7 +232,7 @@ export default function Setup(props: PanelProps) {
         <p className="isv-problem" role="status">
           <StatusDot tone="warn" label="not read" nativeTitle={false} />
           <span>
-            {name}: {problem}. This view reads checkouts under ~/git and a few other usual folders.
+            {name}: {problem}. This view reads the project's own folder in Infinitary, else the most recently fetched clone under ~/git and a few other usual folders.
           </span>
         </p>
       ) : null}
@@ -215,10 +240,17 @@ export default function Setup(props: PanelProps) {
       {project && found && on === false ? (
         <div className="isv-off">
           <p className="isv-lead">Increments is off in {project.name}.</p>
-          <p>
-            Neither <code>.increments/method.md</code> nor <code>.increments/shared.md</code> is on {found.ref}, as last fetched {found.fetchedAt ? age(found.fetchedAt, now) : "never"}. Switching it on looks at how {project.name} tests,
-            documents and shares ports, then opens one pull request with two files for you to merge.
-          </p>
+          {found.local ? (
+            <p>
+              Neither <code>.increments/method.md</code> nor <code>.increments/shared.md</code> is on {found.ref} in {tilde(found.path)}, which has no remote to fetch. Switching it on looks at how {project.name} tests,
+              documents and shares ports, then adds those two files.
+            </p>
+          ) : (
+            <p>
+              Neither <code>.increments/method.md</code> nor <code>.increments/shared.md</code> is on {found.ref} in {tilde(found.path)}, as last fetched {found.fetchedAt ? age(found.fetchedAt, now) : "never"}. Switching it on looks at how {project.name} tests,
+              documents and shares ports, then opens one pull request with two files for you to merge.
+            </p>
+          )}
           <div>
             <p className="isv-label">
               Until then <span className="n">{SECTIONS.length} defaults</span>
@@ -274,7 +306,7 @@ export default function Setup(props: PanelProps) {
               </Button>
             </div>
             {verdict && verdict.key === project.key ? <Said command={verdict.command} v={verdict.v} sheet={sheet} /> : null}
-            <p className="isv-note">Nothing is run and no port block is taken. The rules are read from {found.ref}, as the guard reads them.</p>
+            <p className="isv-note">Nothing is run and no port block is taken. The rules are read from {found.ref} in {tilde(found.path)}, as the guard reads them.</p>
           </div>
         </>
       ) : null}
