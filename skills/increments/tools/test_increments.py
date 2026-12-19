@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Tests for guard.py and docs_owed.py against scratch git repositories.
+"""Tests for guard.py, docs_owed.py and sync_to_skills_repo.py against scratch git repositories.
 
 Run: python3 test_increments.py
 Uses a scratch state folder (INCREMENTS_STATE), never the real sheet.
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUARD = os.path.join(HERE, "guard.py")
 DOCS = os.path.join(HERE, "docs_owed.py")
+SYNC = os.path.join(HERE, "sync_to_skills_repo.py")
 
 SHARED = """# Increments: shared things
 
@@ -88,6 +90,7 @@ def bash(copy, cmd):
 class GuardTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.state = os.path.join(self.tmp, "state")
         self.a = make_repo(self.tmp, "a", {".increments/shared.md": SHARED, ".env": "WEB_PORT=3000\nOTHER=1\n"})
         self.b = make_repo(self.tmp, "b", {".increments/shared.md": SHARED})
@@ -189,6 +192,7 @@ class GuardTests(unittest.TestCase):
 class DocsTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
         self.copy = make_repo(self.tmp, "r", {".increments/method.md": METHOD, "apps/a.ts": "1",
                                               "docs/current/x.md": "d"})
         self.none = make_repo(self.tmp, "n", {"apps/a.ts": "1"})
@@ -256,6 +260,61 @@ class DocsTests(unittest.TestCase):
 
     def test_no_diff_goes(self):
         self.assertEqual(run(DOCS, self.ev(self.copy), self.tmp).returncode, 0)
+
+
+class SyncTests(unittest.TestCase):
+    """sync_to_skills_repo.py against scratch skills clones; the workspace itself is only read."""
+
+    def setUp(self):
+        self._t = tempfile.TemporaryDirectory()
+        self.tmp = self._t.name
+        self.repo = make_repo(self.tmp, "skills", {"skills/other/SKILL.md": "x"})
+
+    def tearDown(self):
+        self._t.cleanup()
+
+    def sync(self, *args):
+        return subprocess.run([sys.executable, SYNC, *args], capture_output=True, text=True, timeout=120)
+
+    def test_copy_then_check_matches(self):
+        self.assertEqual(self.sync("--repo", self.repo, "--check").returncode, 1)
+        self.assertEqual(self.sync("--repo", self.repo).returncode, 0)
+        top = os.path.join(self.repo, "skills", "increments")
+        for name in ("README.md", "GUIDE.md", "runbook/runbook.json", "tools/sync_to_skills_repo.py"):
+            self.assertTrue(os.path.isfile(os.path.join(top, name)), name)
+        self.assertFalse(os.path.exists(os.path.join(top, "tools", "README.md")))
+        self.assertFalse(os.path.exists(os.path.join(top, "tools", "__pycache__")))
+        r = self.sync("--repo", self.repo, "--check")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("matches", r.stdout)
+
+    def test_check_names_differs_and_stale(self):
+        self.sync("--repo", self.repo)
+        top = os.path.join(self.repo, "skills", "increments")
+        write(top, "GUIDE.md", "older words\n")
+        write(top, "tools/gone.py", "")
+        r = self.sync("--repo", self.repo, "--check")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("differs: skills/increments/GUIDE.md", r.stdout)
+        self.assertIn("stale: skills/increments/tools/gone.py", r.stdout)
+        self.assertEqual(self.sync("--repo", self.repo).returncode, 0)
+        self.assertFalse(os.path.exists(os.path.join(top, "tools", "gone.py")))
+        self.assertEqual(self.sync("--repo", self.repo, "--check").returncode, 0)
+
+    def test_github_checks_a_fresh_clone(self):
+        url = "file://" + self.repo
+        self.assertEqual(self.sync("--check", "--github", url).returncode, 1)
+        self.sync("--repo", self.repo)
+        sh(self.repo, "git", "add", "-A")
+        sh(self.repo, "git", "commit", "-qm", "sync")
+        r = self.sync("--check", "--github", url)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("matches", r.stdout)
+
+    def test_github_only_checks_and_errors_are_two(self):
+        self.assertEqual(self.sync("--github", "file://" + self.repo).returncode, 2)
+        self.assertEqual(self.sync("--check", "--github", "file://" + self.tmp + "/none").returncode, 2)
+        self.assertEqual(self.sync("--check", "--repo", self.tmp).returncode, 2)
 
 
 if __name__ == "__main__":
