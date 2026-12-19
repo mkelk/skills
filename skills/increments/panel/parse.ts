@@ -157,8 +157,10 @@ export function summarize(key: SectionKey, lines: Lines): string {
     case "plans": return field(lines, "where") ?? "set";
     case "testing": {
       const part = field(lines, "Part tests") !== null;
+      const epic = field(lines, "Epic gate") !== null;
       const gate = field(lines, "Whole gate") !== null;
-      return part && gate ? "part and gate" : part ? "part tests" : gate ? "whole gate" : "set";
+      const got = [part ? "part" : "", epic ? "epic" : "", gate ? "gate" : ""].filter(Boolean);
+      return got.length ? got.join(" · ") : "set";
     }
     case "docs": {
       const c = list(field(lines, "code"));
@@ -166,7 +168,11 @@ export function summarize(key: SectionKey, lines: Lines): string {
       return c || d ? `${c} code · ${d} docs` : "set";
     }
     case "redocument": return field(lines, "when") ?? "set";
-    case "review": return field(lines, "increments") ?? "set";
+    case "review": {
+      const level = field(lines, "increments");
+      const epics = field(lines, "epics");
+      return level && epics ? `${level} · epics: ${epics}` : level ?? (epics ? `epics: ${epics}` : "set");
+    }
     case "spending": return "set";
     case "freshcopy": return n(bullets(lines).length, "step", "steps");
     case "ports": return n(portNames(lines).length, "name", "names");

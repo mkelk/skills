@@ -215,7 +215,7 @@ Infinitary already does much of what those two do by hand, so increments keeps w
 <ul class="cards">
   <li><b><span class="num">1</span>Plan the whole increment first</b>The goal, the epics in order with their tests, and the answers to decisions the run may meet.</li>
   <li><b><span class="num">2</span>Run it in one go</b>One build task runs every epic, with no stops between the plan and the merge card.</li>
-  <li><b><span class="num">3</span>Use the repository's own tests</b>It names the quick tests each part runs and the whole gate that runs once.</li>
+  <li><b><span class="num">3</span>Use the repository's own tests</b>It names the quick tests each part runs, the epic test line that runs after each epic, and the whole gate.</li>
   <li><b><span class="num">4</span>Use the repository's own docs</b>It says where docs live and which paths are code.</li>
   <li><b><span class="num">5</span>Re-document once, at the end</b>Unless the repository asks for once per epic.</li>
   <li><b><span class="num">6</span>Keep shared things tidy</b>Ports, dev servers and deploys stay safe when work runs side by side.</li>
@@ -292,9 +292,9 @@ It asks you at most a few questions, on one card, each with a recommended answer
 Then it shows you one plan card with:</p>
 <ul>
   <li>the goal in your words, and what is left out;</li>
-  <li>the epics in order, each with a definition of done you can check and the test that proves it;</li>
+  <li>the epics in order, each with a definition of done you can check, the test that proves it and a one-line check focus;</li>
   <li>which epics can be built side by side;</li>
-  <li>the quick tests each epic runs, and the whole gate that runs once at the end;</li>
+  <li>the quick tests each epic runs, the epic test line that runs after each epic's check, and the slow steps that run once at the end;</li>
   <li>the docs each epic owes;</li>
   <li>the decisions the run may meet, each with the answer it will take, because the run never stops to ask;</li>
   <li>the run's size, and the risks to shared things: ports, deploys, data.</li>
@@ -319,13 +319,13 @@ Merge it, or reply with what to fix.</p>
 <figure aria-label="The four steps of a run">
   <div class="fig">
   <svg viewBox="-2 -2 884 244" role="img" aria-labelledby="f2t">
-    <title id="f2t">The run: 1, commit the plan. 2, build the epics in order, each with its quick tests, some side by side. 3, combine them, run the whole gate once and update the docs once. 4, check every definition of done. The result is one pull request.</title>
+    <title id="f2t">The run: 1, commit the plan. 2, build the epics in order, each with its quick tests, some side by side. 3, a check after each epic or group, then a finish step that runs the slow steps once and updates the docs once. 4, check every definition of done. The result is one pull request.</title>
     <defs>
       <marker id="f2a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0 L10 5 L0 10 z"/></marker>
     </defs>
     <text class="b m s" x="0" y="22">1 · Commit</text>
     <text class="b m s" x="134" y="22">2 · Build the epics, in order</text>
-    <text class="b m s" x="500" y="22">3 · Combine</text>
+    <text class="b m s" x="500" y="22">3 · Check, then finish</text>
     <text class="b m s" x="688" y="22">4 · Check</text>
 
     <rect class="n" x="0" y="90" width="112" height="70" rx="9"/>
@@ -352,9 +352,9 @@ Merge it, or reply with what to fix.</p>
     <path class="ar" d="M458 168 H486 V125"/>
 
     <rect class="n" x="500" y="50" width="164" height="150" rx="9"/>
-    <text x="582" y="80" text-anchor="middle">Combine the epics</text>
+    <text x="582" y="80" text-anchor="middle">A check per epic</text>
     <line class="sep" x1="512" y1="100" x2="652" y2="100"/>
-    <text x="582" y="130" text-anchor="middle">Whole gate, once</text>
+    <text x="582" y="130" text-anchor="middle">Slow steps, once</text>
     <line class="sep" x1="512" y1="150" x2="652" y2="150"/>
     <text x="582" y="180" text-anchor="middle">Docs updated, once</text>
 
@@ -370,7 +370,7 @@ Merge it, or reply with what to fix.</p>
     <text class="s b" x="844" y="137" text-anchor="middle">request</text>
   </svg>
   </div>
-  <figcaption>Quick tests run inside each epic; the whole gate and the docs update run once, after the epics are combined.</figcaption>
+  <figcaption>Quick tests run inside each epic; a check after each epic runs the epic test line; the slow steps and the docs update run once, in the finish step.</figcaption>
 </figure>
 <p>When the run meets a decision, it takes the answer the plan gave and records it.
 An epic that is not done is reported, never hidden.</p>
@@ -381,13 +381,19 @@ An epic that is not done is reported, never hidden.</p>
   <li>code whose docs did not move, judged by the repository's docs map;</li>
   <li>a test gate the builder did not show passing;</li>
   <li>a definition of done not shown passing;</li>
-  <li>a decision the run took that the plan did not list.</li>
+  <li>a decision the run took that the plan did not list;</li>
+  <li>an open finding from an epic check that the pull request does not name.</li>
 </ul>
+<p>Each epic was already read by its own check, so this review reads everything but spends its depth where epics meet and on what the checks left open.</p>
+<h3>The check after each epic</h3>
+<p>After each epic, or each group built side by side, and before the next one starts, one check step runs. A fresh crewmate at high effort reads that epic's change against its definition of done, the plan and the epic's check focus, fixes what blocks, then runs the epic test line once on everything built so far.
+It passes notes forward to later epics and lists the docs its epic made out of date. A check never stops the run: what it cannot fix is named in the pull request.
+A repository sets <code>epics: review</code> for a read-only review and then a fix step per epic, or <code>epics: none</code> for no per-epic step.</p>
 <p>If the repository's method file says <code>increments: careful</code>, the build also gets Infinitary's careful review.</p>
 
 <h3>Re-documenting</h3>
 <p>By default the docs are brought up to date once, at the end of the increment, following the repository's docs map: which paths are code, which are docs, and the rule for what a change must update.
-A repository that wants each epic to update its own docs sets <code>when: epic</code> in its method file.</p>
+A repository that wants each epic to update its own docs sets <code>when: epic</code> in its method file. Otherwise each epic's check only keeps a list of the docs its epic made out of date, and the one docs pass at the end uses those lists.</p>
 </section>
 
 <section id="files">
@@ -399,10 +405,10 @@ The <a href="#example">example below</a> shows both files whole, with notes.</p>
     <header><code>.increments/method.md</code><span>How this repository plans, tests, documents and reviews</span></header>
     <dl>
       <dt>Plans</dt><dd>Where plans are kept.</dd>
-      <dt>Testing</dt><dd>The quick tests each part runs, and the whole gate that runs once.</dd>
+      <dt>Testing</dt><dd>The quick tests each part runs, the epic test line that runs after each epic's check, and the whole gate.</dd>
       <dt>Docs</dt><dd>Which paths are code, which are docs, and the rule for what a change must update.</dd>
       <dt>Re-document</dt><dd>Once at the end of the increment, or once per epic.</dd>
-      <dt>Review</dt><dd><code>standard</code> or <code>careful</code>.</dd>
+      <dt>Review</dt><dd><code>standard</code> or <code>careful</code>, and what runs after each epic: <code>check</code>, <code>review</code> or <code>none</code>.</dd>
       <dt>Spending</dt><dd>Optional notes for the cost estimate.</dd>
     </dl>
   </article>
@@ -432,6 +438,8 @@ Any section may instead be one line, <code class="nowrap">see &lt;file&gt; → &
     <tr><td>Docs</td><td>The docs check stays quiet.</td></tr>
     <tr><td>Re-document</td><td>Once, at the end of the increment.</td></tr>
     <tr><td>Review</td><td><code>standard</code>: one independent review before every merge card.</td></tr>
+    <tr><td>Review → <code>epics:</code></td><td><code>check</code>: one check step after each epic or group of epics.</td></tr>
+    <tr><td>Testing → <code>Epic gate:</code></td><td>The whole gate without its slow screen, picture or device steps.</td></tr>
     <tr><td>Spending</td><td>The first mate estimates each run and asks you to approve the amount before it starts.</td></tr>
     <tr><td>The whole <code>shared.md</code></td><td>The guard stays quiet: no port blocks, nothing blocked.</td></tr>
   </tbody>
@@ -450,8 +458,8 @@ Each section of a file has a note beside it saying what it means.</p>
     <div class="ann-note"><p><b>Plans.</b> Where an approved plan is kept: one file per plan, named by its date and a few words. The run commits the plan there first, so the pull request carries it.</p><p class="muted">The top line is a title for people.</p></div>
   </div>
   <div class="ann-row">
-    <div class="ann-code"><code><span class="l h">## Testing</span><span class="l"><span class="k">Part tests:</span> `pnpm shop typecheck`, then `pnpm shop test --changed`; also `pnpm shop build` when the part changed apps/web/</span><span class="l"><span class="k">Whole gate:</span> `pnpm shop typecheck`, `pnpm shop test` (the whole suite), then `pnpm shop test:ui`</span></code></div>
-    <div class="ann-note"><p><b>Testing.</b> Each epic runs the quick <i>part tests</i> while it is built. The slow, complete <i>whole gate</i> runs once, after the epics are combined.</p><p class="muted">Plain words are fine here: the crew reads them, and no check does.</p></div>
+    <div class="ann-code"><code><span class="l h">## Testing</span><span class="l"><span class="k">Part tests:</span> `pnpm shop typecheck`, then `pnpm shop test --changed`; also `pnpm shop build` when the part changed apps/web/</span><span class="l"><span class="k">Epic gate:</span> `pnpm shop typecheck`, `pnpm shop test` (the whole suite)</span><span class="l"><span class="k">Whole gate:</span> `pnpm shop typecheck`, `pnpm shop test` (the whole suite), then `pnpm shop test:ui`</span></code></div>
+    <div class="ann-note"><p><b>Testing.</b> Each epic runs the quick <i>part tests</i> while it is built. The <i>epic gate</i> is the whole gate without its slow browser tests; a check runs it once after each epic. The slow, complete <i>whole gate</i> runs once, at the end.</p><p class="muted">Plain words are fine here: the crew reads them, and no check does.</p></div>
   </div>
   <div class="ann-row">
     <div class="ann-code"><code><span class="l h">## Docs</span><span class="l"><span class="k">code:</span> apps/, packages/, scripts/</span><span class="l"><span class="k">ignore:</span> **/*.test.ts, **/*.snap, pnpm-lock.yaml</span><span class="l"><span class="k">docs:</span> docs/current/, README.md</span><span class="l"><span class="k">Rule:</span> a change to behaviour, settings, commands or ports updates docs/current/ in the same increment</span></code></div>
@@ -462,8 +470,8 @@ Each section of a file has a note beside it saying what it means.</p>
     <div class="ann-note"><p><b>Re-document.</b> When the docs are brought up to date, and what that includes. <code>increment</code> means once, after all the epics.</p><p><code>epic</code> would mean each epic updates its own docs, with its steps under <code>At epic end:</code>.</p></div>
   </div>
   <div class="ann-row">
-    <div class="ann-code"><code><span class="l h">## Review</span><span class="l"><span class="k">increments:</span> careful</span></code></div>
-    <div class="ann-note"><p><b>Review.</b> This shop takes payments, so every run also gets Infinitary's careful review. <code>standard</code>, the default, keeps to the one independent review every run gets.</p></div>
+    <div class="ann-code"><code><span class="l h">## Review</span><span class="l"><span class="k">increments:</span> careful</span><span class="l"><span class="k">epics:</span> check</span></code></div>
+    <div class="ann-note"><p><b>Review.</b> This shop takes payments, so every run also gets Infinitary's careful review. <code>standard</code>, the default, keeps to the one independent review every run gets.</p><p><code>epics: check</code>, also the default, adds one check step after each epic. <code>review</code> makes it a read-only review and a fix step; <code>none</code> leaves all checking to the end.</p></div>
   </div>
   <div class="ann-row">
     <div class="ann-code"><code><span class="l h">## Spending</span><span class="l">- The whole gate's browser tests take about 20 minutes; count them once per run.</span><span class="l">- A part that changes apps/web/ also runs the web build, which is slow.</span></code></div>
@@ -479,6 +487,7 @@ where: docs/thoughts/&lt;date&gt;-&lt;slug&gt;.md
 
 ## Testing
 Part tests: `pnpm shop typecheck`, then `pnpm shop test --changed`; also `pnpm shop build` when the part changed apps/web/
+Epic gate: `pnpm shop typecheck`, `pnpm shop test` (the whole suite)
 Whole gate: `pnpm shop typecheck`, `pnpm shop test` (the whole suite), then `pnpm shop test:ui`
 
 ## Docs
@@ -496,6 +505,7 @@ At increment end:
 
 ## Review
 increments: careful
+epics: check
 
 ## Spending
 - The whole gate's browser tests take about 20 minutes; count them once per run.

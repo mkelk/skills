@@ -11,10 +11,10 @@ My way of delivering work is **dmtix** (plan an increment with me, run it autono
 ## The six things I wanted
 
 1. **Plan the whole increment first** (dmtix `start`): goal, epics with a checkable definition of done and the test proving each, order, defaults for decisions, the run's size, which the first mate turns into a cost estimate you approve before the run starts. One plan card.
-2. **Run it in one go** (dmtix `go`): one build task carries the whole approved plan and runs the epics as parts, in order, with no stops between the plan card and the merge card. One pull request, one merge click.
+2. **Run it in one go** (dmtix `go`): one build task carries the whole approved plan and runs the epics as parts, in order, with no stops between the plan card and the merge card. After each epic (or group built side by side) one check step reads that epic, fixes what blocks and runs the epic test line once on everything built so far, so checking grows with the number of epics, not with the size of the whole increment. One pull request, one merge click.
 3. **Use the repo's own test information**: the repo says which tests a part runs and which is the whole gate.
 4. **Use the repo's own docs**: the repo says where its docs live and which paths are code.
-5. **Re-document once, at the end of the increment** (a repo may choose per epic instead).
+5. **Re-document once, at the end of the increment** (a repo may choose per epic instead), from the list of stale docs each epic check keeps.
 6. **Do not make a mess of shared resources**: ports, dev servers and deploys across parallel work.
 
 ## What lives where
@@ -31,7 +31,7 @@ Updating the shared part never rewrites a repo's own files. A repo is "on" exact
 
 - **Runbook** `runbooks/increments/`: a first-mate guide (plan as one plan task, run as one build task whose cost limit is the estimate the captain approved on the first mate's card, switch on/off/explain, keep the GitHub copy up to date), four short crew sections (plan, build, review, and one for workspace tasks that change increments itself), and five skills:
   - `increment-plan` ≈ dmtix `start`
-  - `increment-run` ≈ dmtix `go` (a program: commit the plan, one part per epic, combine with the whole gate and the re-document pass, check every done-test, one pull request)
+  - `increment-run` ≈ dmtix `go` (a program: commit the plan, one part per epic, one check step after each epic or group, a Finish step with the slow gate steps and the re-document pass, check every done-test, one pull request)
   - `increment-setup` ≈ dmtix `bootstrap` + streams `init`
   - `increment-explain` ≈ dmtix `explain`
   - `increment-sync`: update this copy in the skills repo, as one pull request on a merge card
@@ -51,7 +51,7 @@ Dropped: the tk tracker, ticks and waves, retros and the learnings file, a tag p
 
 ## A repo's two files
 
-`.increments/method.md`: `## Plans`, `## Testing` (`Part tests:`, `Whole gate:`), `## Docs` (`code:`, `ignore:`, `docs:`, `Rule:` lines the docs check reads), `## Re-document` (`when: epic|increment`, `At epic end:`, `At increment end:`), `## Review` (`increments: careful | standard`), `## Spending` (optional, prose).
+`.increments/method.md`: `## Plans`, `## Testing` (`Part tests:`, `Epic gate:`, `Whole gate:`), `## Docs` (`code:`, `ignore:`, `docs:`, `Rule:` lines the docs check reads), `## Re-document` (`when: epic|increment`, `At epic end:`, `At increment end:`), `## Review` (`increments: careful | standard`, `epics: check | review | none`), `## Spending` (optional, prose).
 
 `.increments/shared.md`: `## Fresh copy`, `## Ports` (`settings file:` and `` - `WEB_PORT` = base+1 `` lines), `## Needs a block`, `## Needs a setting` (`` - `regex` needs `UI_PORT`: the repo's words ``), `## Never from a crewmate` (`` - `regex`: the repo's words ``), `## Other holds` (`` - `regex`: name, 30 min ``).
 

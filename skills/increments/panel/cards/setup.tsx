@@ -371,9 +371,19 @@ function Steps({ by }: { by: Map<SectionKey, Section> }) {
     return v ? clip(v.replace(/`/g, ""), long) : null;
   };
   const review = val("review", "increments") ?? "standard";
+  const epics = (val("review", "epics") ?? "check").toLowerCase();
+  const epicGate = val("testing", "Epic gate");
+  const epicStep =
+    epics === "none"
+      ? "nothing after each epic; all checking stays at the end"
+      : epics === "review"
+        ? "a read-only review, then a fix step, after each epic"
+        : "one check after each epic: a fresh reader fixes, then runs the epic gate";
   const items: { h: string; s: string; def: boolean; badge?: string }[] = [
     { h: "Plan", s: val("plans", "where") ? `one plan card, kept at ${val("plans", "where")}` : "one plan card, kept where its instructions say", def: !val("plans", "where") },
     { h: "Each part tests", s: val("testing", "Part tests") ?? "the crew picks tests from the instructions", def: !val("testing", "Part tests") },
+    { h: "After each epic", s: epicStep, def: !val("review", "epics") },
+    { h: "Epic gate, after each check", s: epicGate ?? "the whole gate without its slow screen, picture or device steps", def: !epicGate },
     { h: "Whole gate, once", s: val("testing", "Whole gate") ?? "the crew picks the gate from the instructions", def: !val("testing", "Whole gate") },
     { h: "Re-document, once", s: (val("redocument", "when") ?? "increment") === "increment" ? "at the end of the increment" : `when: ${val("redocument", "when")}`, def: !val("redocument", "when") },
     { h: "Review", s: review === "careful" ? "a second crewmate, plus the careful review" : "a second crewmate", def: !val("review", "increments"), badge: review },
