@@ -111,7 +111,7 @@ export function settingsFile(lines: Lines): { file: string; named: boolean } {
 }
 
 export type SectionKey =
-  | "plans" | "testing" | "docs" | "redocument" | "review" | "spending"
+  | "plans" | "testing" | "docs" | "redocument" | "review" | "live" | "spending"
   | "freshcopy" | "ports" | "needsblock" | "needssetting" | "never" | "otherholds";
 
 export type SectionDef = {
@@ -129,6 +129,7 @@ export const SECTIONS: SectionDef[] = [
   { key: "docs", file: "method", heading: "docs", title: "Docs", fallback: "no docs check" },
   { key: "redocument", file: "method", heading: "re-document", title: "Re-document", fallback: "once, at the end of the increment" },
   { key: "review", file: "method", heading: "review", title: "Review", fallback: "standard: one independent review before every merge card" },
+  { key: "live", file: "method", heading: "live", title: "Live", fallback: "the crew works out from the instructions how to run a change live" },
   { key: "spending", file: "method", heading: "spending", title: "Spending", fallback: "the first mate estimates each run and asks for approval first" },
   { key: "freshcopy", file: "shared", heading: "fresh copy", title: "Fresh copy", fallback: "nothing a new copy needs once" },
   { key: "ports", file: "shared", heading: "ports", title: "Ports", fallback: "no port names, no port blocks" },
@@ -172,6 +173,12 @@ export function summarize(key: SectionKey, lines: Lines): string {
       const level = field(lines, "increments");
       const epics = field(lines, "epics");
       return level && epics ? `${level} · epics: ${epics}` : level ?? (epics ? `epics: ${epics}` : "set");
+    }
+    case "live": {
+      const how = field(lines, "how") !== null;
+      const gates = field(lines, "human gates") !== null;
+      const got = [how ? "how" : "", gates ? "human gates" : ""].filter(Boolean);
+      return got.length ? got.join(" · ") : "set";
     }
     case "spending": return "set";
     case "freshcopy": return n(bullets(lines).length, "step", "steps");

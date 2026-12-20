@@ -5,7 +5,7 @@ description: Run an approved increment plan in one go, in a repo with increments
 
 # Increment run
 
-The counterpart of dmtix's `go`. Your goal carries the approved plan; it outranks any later idea of yours. You stop for nothing between the plan card and the merge card: take the plan's default for every decision and record it.
+The counterpart of dmtix's `go`. Your goal carries the approved plan; it outranks any later idea of yours. You stop for nothing between the plan card and the merge card: take the plan's default for every decision and record it. A Careful run's one card about its human gates (step 4 below) does not stop it either.
 
 ## Before the first edit
 
@@ -13,6 +13,7 @@ The counterpart of dmtix's `go`. Your goal carries the approved plan; it outrank
 2. Run the shared file's `## Fresh copy` commands once if the copy has not had them.
 2b. If the plan names issues taken, claim each first through the `increment-issues` skill before any epic starts; one already taken is skipped and said in the story. If the run is dropped, release the claims.
 3. Note the part tests, the epic gate, the whole gate, the `## Review` → `epics:` line (default `check`), `Re-document` `when:` and its increment-end steps. Captain's choice for this setup: re-document once, at the end of the increment (`when: increment`); a repo may set `epic` in its own file, and then each epic part also re-documents.
+4. On a Careful run (method file `increments: careful`, or your task is Careful): before the first edit, record the validation plan from the plan's live proofs as your increments crew guidance on live says. Each live proof the crew can run is a required check; each human gate gets a planned gap, and one card asks the captain about them all. Start the epics without waiting for that card: the captain's answer counts at whatever version the run has reached. A file read, text search or a unit test verifies a done item; it is never a live pass.
 
 ## Shape (a program)
 
@@ -90,7 +91,7 @@ The dropped list stays dropped: no waves, retros, tags or per-epic records.
 
 ## Ship
 
-When the program ends you hear its result: report the check part's key as the branch, with the pull request story below, so the first mate ships one pull request from it (ship it yourself only if your tools let you). The shipping task the first mate files goes under this run, so it and its review count against the approved amount. The story lists each epic, its done-test and how it was shown, one line per epic check (its verdict, what it fixed, what it left open), the decisions taken with their defaults, the docs changed, and the cost. It names no task keys.
+When the program ends you hear its result: report the check part's key as the branch, with the pull request story below, so the first mate ships one pull request from it (ship it yourself only if your tools let you). The shipping task the first mate files goes under this run, so it and its review count against the approved amount. The story lists each epic, its done-test and how it was verified, each live proof and how it ran, each human gate still owed, one line per epic check (its verdict, what it fixed, what it left open), the decisions taken with their defaults, the docs changed, and the cost. It names no task keys.
 Before the pull request: the docs check (`docs_owed.py`) must pass or a commit carries `Docs-none: <reason>`, the reason on that same line. The check counts only committed docs, so commit the re-document pass first.
 Every increment run gets the independent review before the merge card; do not skip it. Careful when method.md `increments: careful`.
 Open findings and put-off choices stay in the story and go to Infinitary's Backlog as follow-ups; they become issues only if the captain asks. Closing the named issues after the merge is Infinitary's own step, not yours.

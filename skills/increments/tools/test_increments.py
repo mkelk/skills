@@ -24,8 +24,11 @@ WORKSPACE = os.path.realpath(os.path.join(HERE, "..", ".."))
 IN_WORKSPACE = os.path.isdir(os.path.join(WORKSPACE, "increments-setup"))
 PANEL_DIR = os.path.join(WORKSPACE, "increments-setup") if IN_WORKSPACE else os.path.join(os.path.dirname(HERE), "panel")
 SERVER = os.path.join(PANEL_DIR, "server.ts")
-# The explainer sits beside these tools in the workspace and at the top of the shared copy.
-EXPLAINER = os.path.join(HERE if IN_WORKSPACE else os.path.dirname(HERE), "explainer.html")
+# README.md, GUIDE.md and the explainer sit beside these tools in the workspace and at the top of the shared copy.
+TOP_DIR = HERE if IN_WORKSPACE else os.path.dirname(HERE)
+README = os.path.join(TOP_DIR, "README.md")
+GUIDE = os.path.join(TOP_DIR, "GUIDE.md")
+EXPLAINER = os.path.join(TOP_DIR, "explainer.html")
 
 SHARED = """# Increments: shared things
 
@@ -871,6 +874,16 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("matches", r.stdout)
 
+    @unittest.skipUnless(IN_WORKSPACE, "this is the run it starts: the copy does not start another")
+    def test_whole_file_passes_in_the_skills_repo_copy(self):
+        # The README promises this file passes in the copy too, and the skills repository runs no checks of its own.
+        # So build the copy the sync builds and run this whole file there once (about as long as a run here).
+        self.assertEqual(self.sync("--repo", self.repo).returncode, 0)
+        r = subprocess.run([sys.executable, os.path.join("skills", "increments", "tools", "test_increments.py")],
+                           cwd=self.repo, capture_output=True, text=True, timeout=600)
+        self.assertEqual(r.returncode, 0, r.stderr[-4000:])
+        self.assertRegex(r.stderr, r"\nOK(?: \(skipped=\d+\))?\n$")
+
     def test_panel_is_copied_too(self):
         self.sync("--repo", self.repo)
         top = os.path.join(self.repo, "skills", "increments")
@@ -1039,9 +1052,11 @@ class IssuesFileTests(unittest.TestCase):
     @staticmethod
     def leak_hits(root):
         # Home folders as a group and F[H] as a class, so this line holds nothing the skills repo's leak check flags.
-        bad = re.compile(r"/(?:home|Users)/|\b(?:SCR|PERS|F[H])-\d+\b|\bBRB-\d+\b")
+        # A project's short name alone counts too, in any case. Caches are skipped, as the sync skips them.
+        bad = re.compile(r"/(?:home|Users)/|\b(?:SCR|PERS|F[H])-\d+\b|\bBRB-\d+\b|(?i:\bf[h]\b)")
         hits = []
-        for d, _, names in os.walk(root):
+        for d, dirs, names in os.walk(root):
+            dirs[:] = [x for x in dirs if x not in ("__pycache__", ".pytest_cache")]
             for n in names:
                 path = os.path.join(d, n)
                 with open(path, encoding="utf-8", errors="replace") as f:
@@ -1050,16 +1065,20 @@ class IssuesFileTests(unittest.TestCase):
                             hits.append("%s:%d" % (os.path.relpath(path, root), i))
         return hits
 
-    def test_published_runbook_has_no_home_path_or_task_id(self):
-        self.assertEqual(self.leak_hits(RUNBOOK), [])
+    def test_published_files_have_no_home_path_task_id_or_project_name(self):
+        # Every folder the skills repo copies: here the three workspace folders, there the one copy that holds them.
+        for root in (RUNBOOK, HERE, PANEL_DIR) if IN_WORKSPACE else (os.path.dirname(HERE),):
+            self.assertEqual(self.leak_hits(root), [], root)
 
-    def test_leak_scan_catches_a_planted_home_path_and_task_id(self):
+    def test_leak_scan_catches_planted_leaks_and_skips_caches(self):
         # Planted lines are joined from parts, again so this file holds none of them.
         planted = ["/".join(["", "home", "someone", "notes"]), "/".join(["", "Users", "someone", "notes"]),
-                   "-".join(["PERS", "12"]), "-".join(["F" + "H", "7"]), "-".join(["BRB", "3"]), "a clean line"]
+                   "-".join(["PERS", "12"]), "-".join(["F" + "H", "7"]), "-".join(["BRB", "3"]),
+                   "the meaning " + "f" + "h" + "'s method gave it", "a clean line"]
         with tempfile.TemporaryDirectory() as tmp:
             write(tmp, "skills/any/SKILL.md", "\n".join(planted) + "\n")
-            self.assertEqual(self.leak_hits(tmp), ["skills/any/SKILL.md:%d" % i for i in (1, 2, 3, 4, 5)])
+            write(tmp, "skills/any/__pycache__/x.pyc", "\n".join(planted) + "\n")
+            self.assertEqual(self.leak_hits(tmp), ["skills/any/SKILL.md:%d" % i for i in (1, 2, 3, 4, 5, 6)])
 
     @unittest.skipUnless(IN_WORKSPACE, "the proposal note lives only in the personal workspace")
     def test_proposal_note_is_saved(self):
@@ -1068,6 +1087,149 @@ class IssuesFileTests(unittest.TestCase):
             text = f.read()
         self.assertIn(".increments/issues.md", text)
         self.assertIn("Backlog", text)
+
+
+
+
+
+LIVE = ("the change runs for real: in the real runtime, talking to the real services it uses (the model, mail, the tracker, "
+        "the task runner, the host), on this machine or a host. Mocked tests, recorded answers, stand-in services, fixtures, "
+        "a file read and a text search are not live.")
+
+
+def increments_texts():
+    """Every text the runbook, the two people guides, the README and the setup view's parser hold."""
+    files = [os.path.join(d, n) for d, _, names in os.walk(RUNBOOK) for n in names if n.endswith((".md", ".json"))]
+    files += [GUIDE, README, EXPLAINER, os.path.join(PANEL_DIR, "parse.ts")]
+    for path in files:
+        with open(path, encoding="utf-8") as f:
+            yield path, f.read()
+
+
+class LiveTests(unittest.TestCase):
+    """One term, live, in the meaning the earlier method gave it: a change run for real. Verified is kept apart: a test or
+    a read verifies a done item and is never a live proof. A plan names its live proofs and the human gates among them; a
+    Careful change asks about those human gates before its first edit, as planned gaps; the setup writes each repo's own
+    way to run live into its method file."""
+
+    def test_live_is_defined_once_in_a_crew_file_every_project_task_gets(self):
+        manifest = json.loads(read_text("runbook.json"))
+        entry = [c for c in manifest["crew"] if c["file"] == "crew-live.md"]
+        self.assertEqual(entry, [{"file": "crew-live.md", "when": {"place": ["project"]}}])
+        text = read_text("crew-live.md")
+        self.assertIn("this applies only if the repo has `.increments/method.md`", text)
+        self.assertIn("Live means " + LIVE, text)
+        for path, other in increments_texts():
+            if os.path.basename(path) != "crew-live.md":
+                self.assertNotIn("Live means", other, path)
+                if path.startswith(RUNBOOK + os.sep):
+                    # The people guides repeat the same words for people (checked below); the runbook says them once.
+                    self.assertNotIn("Mocked tests, recorded answers", other, path)
+
+    def test_one_term_no_second_name_for_it(self):
+        for path, text in increments_texts():
+            for other in ("real system", "realsystem", "against the real", "not here:"):
+                self.assertNotIn(other, text.lower(), path)
+
+    def test_people_guides_carry_the_same_definition(self):
+        with open(GUIDE, encoding="utf-8") as f:
+            guide = f.read()
+        with open(EXPLAINER, encoding="utf-8") as f:
+            explainer = html.unescape(re.sub(r"<[^>]+>", "", f.read()))
+        self.assertIn("- **Live**: " + LIVE + "\n", guide)
+        self.assertIn("Live" + LIVE[0].upper() + LIVE[1:], explainer)
+        for text in (guide, explainer):
+            self.assertIn("A test or a read verifies; it is never a", text)
+            self.assertIn("to accept the human gates as known gaps", text)
+            self.assertIn("A test, a screenshot or a read can verify a done item; it is never a live proof.", text)
+
+    def test_verified_is_not_live_and_a_read_never_passes_a_required_check(self):
+        text = read_text("crew-live.md")
+        self.assertIn("Verified means a done item is shown met by evidence named beside it", text)
+        self.assertIn("A check observed only by a file read, text search or a unit test counts as verified, never as live: "
+                      "it is never a live proof and never passes a required check.", text)
+        self.assertIn("a file read, text search or unit test is never a required check's `observedBy`", text)
+        for path in (("skills", "increment-plan", "SKILL.md"), ("skills", "increment-run", "SKILL.md")):
+            self.assertRegex(read_text(*path), r"it is never a live (?:proof|pass)", path)
+
+    def test_no_text_lets_a_read_count_as_live(self):
+        # Every sentence naming a pass or a live proof beside a read, a search or a test says it is not one.
+        seen = 0
+        for path, text in increments_texts():
+            text = re.sub(r"<[^>]+>", "", text)
+            for sentence in re.split(r"(?<=\.)\s+", text):
+                if re.search(r"\blive (?:pass|proof)|\bpass(?:es)? a required", sentence) and \
+                        re.search(r"(?i)file read|a read\b(?! of real data)|text search|unit test|a test\b", sentence):
+                    seen += 1
+                    self.assertRegex(sentence, r"\b(?:not|never|neither|is a finding)\b", "%s: %s" % (os.path.basename(path), sentence))
+        self.assertGreaterEqual(seen, 6)
+
+    def test_careful_tasks_ask_about_human_gates_before_the_first_edit(self):
+        rule = read_text("crew-live.md").split("Careful tasks", 1)[1]
+        for words in ("before your first edit", "required checks are the live proofs the plan names",
+                      "the crew can run live or a human gate", "Record a planned gap", "`planned true`",
+                      "for each human gate then", "ask the captain about all of them on one card with the plan",
+                      "keep building while it waits", "asks for that consent then", "found at the proof run"):
+            self.assertIn(words, rule)
+        self.assertIn("`## Live` section", read_text("crew-live.md"))
+
+    def test_plan_names_its_live_proofs_and_human_gates(self):
+        text = read_text("skills", "increment-plan", "SKILL.md")
+        self.assertIn("**the test that proves it** and how it is **verified**", text)
+        self.assertIn("- **Live proofs**:", text)
+        self.assertIn("as a **human gate**", text)
+        self.assertIn("`## Live` (`how:` and `human gates:`)", text)
+        card = text.split("## 4. One plan card, one part", 1)[1]
+        self.assertIn("The card lists the live proofs in plain words, and the human gates among them.", card)
+        self.assertIn("accept the human gates as known gaps on one card before its first edit", card)
+
+    def test_run_asks_once_before_its_first_edit_without_waiting(self):
+        text = read_text("skills", "increment-run", "SKILL.md")
+        before = text.split("## Before the first edit", 1)[1].split("## Shape", 1)[0]
+        step = re.search(r"(?m)^4\. On a Careful run .+$", before)
+        self.assertIsNotNone(step)
+        for words in ("before the first edit", "Each live proof the crew can run is a required check",
+                      "each human gate gets a planned gap", "one card asks the captain about them all",
+                      "Start the epics without waiting for that card"):
+            self.assertIn(words, step.group(0))
+        self.assertIn("does not stop it either", text.split("## Before the first edit", 1)[0])
+        self.assertIn("each live proof and how it ran, each human gate still owed", text.split("## Ship", 1)[1])
+        guide = read_text("guide.md")
+        self.assertIn("The run asks nothing between your cost card and its merge card, except on a Careful run:", guide)
+        self.assertIn("accept the plan's human gates (live proofs only a person can give) as planned gaps", guide)
+
+    def test_review_flags_a_read_as_a_required_check_or_an_unasked_human_gate(self):
+        text = read_text("crew-review.md")
+        self.assertIn("read the scenario list in the first code round", text)
+        self.assertIn("a required check observed only by a file read, text search or a unit test", text)
+        self.assertIn("neither a required check nor a planned gap asked before the first edit, is a finding", text)
+
+    def test_setup_writes_the_repos_live_section(self):
+        setup = read_text("skills", "increment-setup", "SKILL.md")
+        block = setup.split("`.increments/method.md`:", 1)[1].split("```", 2)[1]
+        self.assertEqual(re.findall(r"(?m)^## (.+)$", block),
+                         ["Plans", "Testing", "Docs", "Re-document", "Review", "Live", "Spending"])
+        live = block.split("## Live\n", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual([l.split(":", 1)[0] for l in live.splitlines()], ["how", "human gates"])
+        self.assertIn("- Live:", setup.split("## 2. Write the files", 1)[0])
+        self.assertIn("Live: this repo's facts for the runbook's one definition of live", setup)
+        self.assertIn("so does the `## Live` section", setup.split("## Safe to repeat", 1)[1])
+        self.assertIn("`human gates:`", read_text("skills", "increment-explain", "SKILL.md"))
+        with open(README, encoding="utf-8") as f:
+            self.assertIn("`## Live` (`how:`, `human gates:`", f.read())
+
+    def test_explainer_example_has_the_section(self):
+        with open(EXPLAINER, encoding="utf-8") as f:
+            page = f.read()
+        method = re.search(r'<pre id="example-method"><code>(.*?)</code></pre>', page, re.S).group(1)
+        self.assertRegex(method, r"## Live\nhow: .+\nhuman gates: .+\n")
+
+    def test_setup_view_lists_the_section(self):
+        with open(os.path.join(PANEL_DIR, "parse.ts"), encoding="utf-8") as f:
+            parse = f.read()
+        self.assertIn('{ key: "live", file: "method", heading: "live", title: "Live"', parse)
+        self.assertIn('case "live":', parse)
+        self.assertIn('field(lines, "human gates")', parse)
 
 
 DRIVER = """
