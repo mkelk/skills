@@ -1,0 +1,131 @@
+{
+ "format": 1,
+ "name": "demo-shop",
+ "host": "gitlab",
+ "web_url": "https://git.example.com/demo/shop",
+ "add_ons": [
+  "csharp",
+  "typescript"
+ ],
+ "path_groups": [
+  [
+   "instructions",
+   "(^|/)(AGENTS|CLAUDE)\\.md$"
+  ],
+  [
+   "docs",
+   "\\.md$"
+  ],
+  [
+   "tests",
+   "(^|/)Tests/"
+  ],
+  [
+   "translations",
+   "(/i18n/.*\\.json|\\.resx)$"
+  ],
+  [
+   "migration",
+   "/Migrations/"
+  ],
+  [
+   "frontend",
+   "\\.(cshtml|tsx?)$"
+  ],
+  [
+   "backend",
+   "\\.(cs|py)$"
+  ]
+ ],
+ "sensitive": [
+  {
+   "id": "money",
+   "name": "what people pay",
+   "paths": "(Checkout|Till|Payment)",
+   "content": "(Price|Refund)",
+   "lasting": true
+  },
+  {
+   "id": "access",
+   "name": "who may do what",
+   "paths": "(Auth|Account)",
+   "content": "(Authorize|MapPost|MapDelete)",
+   "measure": "checks"
+  }
+ ],
+ "database": "(^|/)migrations?/|\\.sql$",
+ "settings": "(^|/)\\.env|(^|/)Dockerfile|compose[^/]*\\.ya?ml$|(^|/)deploy/|(^|/)\\.(github|gitlab)/|(^|/)\\.gitlab-ci\\.yml$",
+ "checklist": [
+  {
+   "id": "removed-check",
+   "title": "A check was taken away or weakened",
+   "question": "What gets through now that used to be stopped?",
+   "removed": "(\\bif\\b|&&|\\|\\||\\bthrow\\b|\\braise\\b|\\bassert\\b|\\bunless\\b|\\.(Where|filter)\\(|\\[Authorize)"
+  },
+  {
+   "id": "tests-off",
+   "title": "A test was switched off or trimmed",
+   "question": "What is no longer proven, and was that meant?",
+   "groups": [
+    "tests"
+   ],
+   "tests": true,
+   "content": "(\\b([Aa]ssert|expect)\\b|\\.(only|skip)\\(|@(skip|unittest\\.skip|Ignore|Disabled)|[\\[,]\\s*Ignore\\b|\\bSkip\\s*=)",
+   "added": "(\\.(only|skip)\\(|@(skip|unittest\\.skip|Ignore|Disabled)|[\\[,]\\s*Ignore\\b|\\bSkip\\s*=)"
+  },
+  {
+   "id": "outside-failure",
+   "title": "Something this program calls can fail",
+   "question": "If a call to another system fails halfway, who notices and what is left half done?",
+   "content": "(\\bcatch\\b|\\bexcept\\b|\\brescue\\b|\\.catch\\()"
+  },
+  {
+   "id": "access",
+   "title": "Who is allowed to do what",
+   "question": "Can someone now see or change something that belongs to someone else, or act without signing in?",
+   "content": "(?i)(authori[sz]|permission|requires?_?(user|login|admin)|anonymous|session|token|role)"
+  },
+  {
+   "id": "data",
+   "title": "Stored data",
+   "question": "What happens to data that is already stored, and can this be undone?",
+   "paths": "(migrations?/|\\.sql$|schema)",
+   "path_is_enough": true,
+   "content": "(?i)(\\bdrop\\b|\\bdelete\\b|\\btruncate\\b|\\balter\\b|\\bupdate\\b)"
+  },
+  {
+   "id": "settings",
+   "title": "Settings and secrets",
+   "question": "Does this need a new setting or secret where it runs, and is it there?",
+   "content": "(process\\.env|os\\.environ|getenv|appsettings|Configuration\\[)"
+  },
+  {
+   "id": "promises",
+   "title": "What others rely on",
+   "question": "Does something outside this change still expect the old names, shapes or behaviour?",
+   "content": "(?i)(\\broute|endpoint|\\bexport (async )?function|public api)"
+  },
+  {
+   "id": "packages",
+   "title": "Code from elsewhere",
+   "question": "Is a new or changed package one the team trusts, and is it needed?",
+   "groups": [
+    "build"
+   ],
+   "content": "(\"[@\\w./-]+\"\\s*:\\s*\"[\\^~]?\\d|PackageReference|^\\s*[\\w.-]+\\s*(==|>=|~=))"
+  },
+  {
+   "id": "prices",
+   "title": "What people pay",
+   "question": "Does anyone pay something different?",
+   "paths": "(Till|Checkout)",
+   "content": "Price",
+   "path_is_enough": true
+  }
+ ],
+ "confirmed": true,
+ "user_types": [
+  "Guest",
+  "Member"
+ ]
+}

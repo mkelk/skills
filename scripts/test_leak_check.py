@@ -239,6 +239,17 @@ class LeakCheckCase(unittest.TestCase):
     def remote_sha(self, remote, ref):
         return run(["git", "rev-parse", "-q", "--verify", ref], remote, self.env, check=False).stdout.strip()
 
+    def test_commit_hook_reads_what_is_staged_and_not_the_file_on_disk(self):
+        # Intent: a leak never enters a commit, also when the file was cleaned after it was staged.
+        shutil.copy(os.path.join(os.path.dirname(HOOK), "pre-commit"), os.path.join(self.repo, "hooks", "pre-commit"))
+        self.git(self.repo, "config", "core.hooksPath", "hooks")
+        self.write(self.repo, "note.md", f"{DENIED}\n")
+        self.git(self.repo, "add", "note.md")
+        self.write(self.repo, "note.md", "clean\n")
+        p = run(["git", "commit", "-m", "note"], self.repo, self.env, check=False)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("note.md:1: deny-list", p.stdout + p.stderr)
+
     def test_hook_new_branch_with_and_without_a_leak(self):
         remote = self.remote()
         self.git(self.repo, "checkout", "-q", "-b", "clean")

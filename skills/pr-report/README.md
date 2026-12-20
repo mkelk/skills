@@ -1,0 +1,37 @@
+# pr-report
+
+One HTML report on a finished pull request, merge request or branch, so that a person spends less attention on it and
+can still trust that it got the attention it needed.
+
+    /pr-report 128
+    /pr-report my-branch
+    /pr-report setup
+
+The report sorts every changed line into three groups: read closely, skim, and can probably be approved unread. It
+asks a few questions with the answer already drafted and proven, and a fixed rule turns the answers into a verdict.
+It reads git history only and writes nothing to the code host.
+
+## Three layers
+
+- **The skill**: measuring, two independent readings, a check that refuses anything that does not hold, and the page.
+- **Add-ons**: GitLab and GitHub for finding and linking a change; .NET and TypeScript for naming functions. Any other
+  language still works, without function names.
+- **One setup file per repository**, data only. Without one there is no report: a short talk makes it, looking at the
+  repository first and asking only what the code cannot show.
+
+## Install
+
+Copy or link this folder to `.claude/skills/pr-report` in a repository, or to `~/.claude/skills/pr-report`. It needs
+Python 3.9 or newer and git.
+
+## What to know
+
+- A setup that no person has confirmed on sample changes never calls a whole change fine to approve unread.
+- A shared setup file is read as it was before the change it judges.
+- The page holds code excerpts. Keep it on the computer unless the setup says it may leave.
+
+## Tests
+
+    python3 -m unittest discover -s skills/pr-report/tests
+
+The tests that open the page need a Chromium browser and are skipped without one.

@@ -1,0 +1,276 @@
+"""The setup file, the hosts and the rules that keep a whole change from being called fine unread.
+
+Run: python3 -m unittest discover -s skills/pr-report/tests
+"""
+import json, os, shutil, subprocess, sys, tempfile, unittest
+
+from test_report import HERE, SCRIPTS, SHOP, SERVICE, Repo, change, plain, shop
+import check
+import facts
+import hosts
+import page
+import scan
+import setupfile
+
+
+def setup(**changes):
+    with open(SHOP, encoding="utf-8") as f:
+        data = json.load(f)
+    data.update(changes)
+    return data
+
+
+def text(**changes):
+    return json.dumps(setup(**changes), indent=1) + "\n"
+
+
+def folder(test):
+    path = tempfile.mkdtemp(prefix="report-setup-")
+    test.addCleanup(shutil.rmtree, path)
+    return path
+
+
+def run(*args):
+    return subprocess.run([sys.executable, os.path.join(SCRIPTS, "facts.py"), *args], capture_output=True, text=True)
+
+
+def rules(**changes):
+    return setupfile.parse(text(**changes), "given with --config")
+
+
+def shown(test, repo, found, used, judged):
+    model = check.build(found, judged, repo.path, used)
+    page.remember(model, folder(test))
+    return page.render(model)
+
+
+class Finding(unittest.TestCase):
+    def test_a_finished_github_pull_request_is_found_by_number(self):
+        # Intent: "/pr-report 7" finds a merged pull request, whether it was merged with a merge commit or squashed,
+        # and counts that change alone, not what reached the main branch since.
+        github = hosts.host(rules(host="github", web_url="https://github.com/demo/shop"))
+        repo = Repo(self)
+        repo.commit("base", {"Bakery/menu.py": "a\n"})
+        repo.git("checkout", "-q", "-b", "side")
+        repo.commit("work", {"Bakery/menu.py": "a\nmerged\n"})
+        repo.git("checkout", "-q", "master")
+        repo.git("merge", "-q", "--no-ff", "-m", "Merge pull request #7 from demo/side", "side")
+        repo.commit("Add a second text (#8)", {"Bakery/hours.py": "squashed\nlines\n"})
+        repo.commit("later work", {"Bakery/later.py": "x\n"})
+        for number, expected in ((7, [("Bakery/menu.py", 1)]), (8, [("Bakery/hours.py", 2)])):
+            with self.subTest(number):
+                _, base, head, merge, _ = facts.resolve(repo.path, github, "#%d" % number)
+                self.assertEqual([(f["path"], f["added_n"]) for f in facts.changed_files(repo.path, base, head)], expected)
+                self.assertEqual(merge, head)
+
+    def test_the_printed_fetch_brings_in_a_change_that_was_force_pushed(self):
+        # Intent: the person fetches again before each report, also after the author rewrote the branch.
+        remote = Repo(self)
+        remote.commit("base", {"Bakery/menu.py": "a\n"})
+        remote.git("checkout", "-q", "-b", "side")
+        remote.commit("first try", {"Bakery/menu.py": "b\n"})
+        remote.git("update-ref", "refs/pull/41/head", "HEAD")
+        copy = Repo(self)
+        copy.git("remote", "add", "origin", remote.path)
+        fetch = hosts.host(rules(host="github")).fetch_hint(41).split()[1:]
+        copy.git(*fetch)
+        remote.git("commit", "-q", "--amend", "-m", "second try")
+        remote.git("update-ref", "refs/pull/41/head", "HEAD")
+        copy.git(*fetch)
+
+    def test_an_issue_of_any_number_is_asked_about_and_a_squash_title_names_no_issue(self):
+        # Intent: every issue a change answers gets a row, and a pull request is not listed as its own issue.
+        github = rules(host="github")
+        repo = change(self, {"Bakery/menu.py": "a\n"}, {"Bakery/menu.py": "b\n"}, message="Open earlier #7")
+        self.assertEqual(facts.collect(repo.path, "change", github)["change"]["issues"], [7])
+        repo.git("checkout", "-q", "master")
+        repo.commit("Close later, for #9 (#412)", {"Bakery/hours.py": "late\n"})
+        sha = subprocess.run(["git", "-C", repo.path, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(facts.collect(repo.path, sha, github)["change"]["issues"], [9])
+
+    def test_a_number_that_cannot_be_found_says_what_to_give_instead(self):
+        # Intent: when history cannot tell where a change began, the person is asked for both commits.
+        repo = change(self, {"Bakery/menu.py": "a\n"}, {"Bakery/menu.py": "b\n"})
+        with self.assertRaises(SystemExit) as stopped:
+            facts.resolve(repo.path, hosts.host(rules(host="github")), "41")
+        self.assertIn("git fetch origin +pull/41/head:pr-41", str(stopped.exception))
+        self.assertIn("--base <before> --head <after>", str(stopped.exception))
+
+
+class Setup(unittest.TestCase):
+    def test_without_a_setup_file_no_report_is_made(self):
+        # Intent: a repository that was never set up gets the setup talk, never a report on guessed rules.
+        repo = change(self, {"Bakery/menu.py": "a\n"}, {"Bakery/menu.py": "b\n"})
+        out = os.path.join(folder(self), "work")
+        result = run("change", "--repo", repo.path, "--out", out)
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("references/setup.md", result.stdout)
+        self.assertFalse(os.path.exists(out))
+
+    def test_a_change_cannot_loosen_the_rules_that_judge_it(self):
+        # Intent: a shared setup file is read as it was before the change, and editing it is a point of its own.
+        repo = change(self, {".pr-report/config.json": text(), SERVICE: "class CheckoutDesk {\n    int slots;\n}\n"},
+                      {".pr-report/config.json": text(sensitive=[]), SERVICE: "class CheckoutDesk {\n    int places;\n}\n"})
+        used, found = facts.measure(repo.path, "change")
+        till = next(f for f in found["files"] if f["path"] == SERVICE)
+        self.assertEqual(till["areas"], ["money"])
+        self.assertFalse(found["small"]["ok"] and not found["gates"])
+        judged = plain(skim_reasons={"Desk": "Seen.", SERVICE: "Seen.", SERVICE + ":CheckoutDesk": "A field renamed."},
+                       radar={k: {"why": "Seen."} for k in check.directions(used)})
+        html = shown(self, repo, found, used, judged)
+        self.assertIn("The report&#x27;s own setup file changes", html)
+
+    def test_a_private_pointer_into_the_working_copy_is_read_from_before_the_change(self):
+        # Intent: a person may point their private setup at a tracked file, and the change still cannot edit its judge.
+        repo = change(self, {"team.json": text(name="before")}, {"team.json": text(name="after")})
+        private = os.path.join(repo.path, ".git", "pr-report")
+        os.makedirs(private)
+        with open(os.path.join(private, "config.json"), "w", encoding="utf-8") as f:
+            json.dump({"use": os.path.join(repo.path, "team.json")}, f)
+        used, found = facts.measure(repo.path, "change")
+        self.assertEqual(used["name"], "before")
+        self.assertIn("the change edits the report's own setup file", found["gates"])
+
+    def test_a_change_older_than_the_setup_is_told_apart_from_no_setup(self):
+        # Intent: a team that has a setup is never sent through the setup talk again, and the newer file is not used
+        # without the person asking for it.
+        repo = change(self, {"Bakery/menu.py": "a\n"}, {"Bakery/menu.py": "b\n"})
+        repo.git("checkout", "-q", "master")
+        repo.commit("add the setup", {".pr-report/config.json": text()})
+        out = os.path.join(folder(self), "work")
+        result = run("change", "--repo", repo.path, "--out", out)
+        self.assertEqual(result.returncode, 4)
+        self.assertIn("git show <main branch>:.pr-report/config.json", result.stdout)
+        self.assertFalse(os.path.exists(out))
+
+    def test_a_private_setup_comes_before_the_shared_one(self):
+        # Intent: one person's own setup is used without touching the team's.
+        repo = change(self, {".pr-report/config.json": text(name="team")}, {"Bakery/menu.py": "b\n"})
+        private = os.path.join(repo.path, ".git", "pr-report")
+        os.makedirs(private)
+        with open(os.path.join(private, "config.json"), "w", encoding="utf-8") as f:
+            f.write(text(name="mine"))
+        used, _ = facts.measure(repo.path, "change")
+        self.assertEqual(used["name"], "mine")
+
+    def test_a_setup_that_would_be_misread_stops_with_what_is_wrong(self):
+        # Intent: a broken pattern or an unknown field stops with a clear message instead of quietly doing less.
+        for name, spoiled, said in (
+                ("unknown field", {"sensitiv": []}, "does not know: sensitiv"),
+                ("broken pattern", {"database": "("}, "database is a broken pattern"),
+                ("unknown group", {"path_groups": [["server", "x"]]}, "path_groups holds pairs"),
+                ("confirmed as text", {"confirmed": "yes"}, "confirmed must be a bool")):
+            with self.subTest(name), self.assertRaisesRegex(setupfile.Unusable, said):
+                setupfile.parse(text(**spoiled), "a file")
+
+
+class NotUnread(unittest.TestCase):
+    def build(self, used, files):
+        repo = change(self, {path: "a\n" for path in files}, {path: "b\n" for path in files})
+        found = facts.collect(repo.path, "change", used)
+        judged = plain(radar={k: {"why": "Seen."} for k in check.directions(used)})
+        return shown(self, repo, found, used, judged)
+
+    def test_until_a_person_confirms_the_setup_nothing_whole_is_fine_unread(self):
+        # Intent: the rules of a setup nobody has checked on real changes never let a whole change through.
+        html = self.build(rules(confirmed=False), ["Bakery/menu.py"])
+        self.assertNotIn("The whole change can probably be approved unread", html)
+        self.assertIn("Not called fine to approve unread: no person has confirmed", html)
+
+    def test_a_file_no_path_group_places_is_listed_and_not_fine_unread(self):
+        # Intent: a kind of file the setup never thought of is shown to the person, not passed as harmless.
+        html = self.build(rules(), ["Bakery/menu.py", "odd.blob"])
+        self.assertNotIn("The whole change can probably be approved unread", html)
+        self.assertIn("Files the setup places nowhere (1)", html)
+
+    def test_a_language_without_an_add_on_says_that_functions_are_not_named(self):
+        # Intent: the skill works in any language and does not pretend to have named the functions of one it cannot.
+        repo = change(self, {"Bakery/sign.py": "def say():\n    return 1\n"}, {"Bakery/sign.py": "def say():\n    return 2\n"})
+        found = facts.collect(repo.path, "change", rules())
+        self.assertEqual(found["not_named"], ["Bakery/sign.py"])
+        self.assertIn("## Files whose functions are not named", facts.digest(found, rules()))
+
+
+class Unproven(unittest.TestCase):
+    """Changes that must never pass as harmless, measured with the starter setup as a new repository would get it."""
+
+    def measure(self, before, after):
+        with open(os.path.join(SCRIPTS, "starter.json"), encoding="utf-8") as f:
+            data = dict(json.load(f), confirmed=True)
+        repo = change(self, before, after)
+        return facts.collect(repo.path, "change", setupfile.parse(json.dumps(data), "given with --config"))
+
+    def test_a_line_moved_out_of_a_python_condition_is_not_only_spacing(self):
+        # Intent: where indentation decides what runs, a change of indentation alone is read.
+        before = "def bake(loaf):\n    if loaf.risen:\n        warm()\n        bake_it(loaf)\n"
+        found = self.measure({"bakery.py": before}, {"bakery.py": before.replace("        bake_it", "    bake_it")})
+        (result,) = found["files"]
+        self.assertEqual((result["spacing_new"], result["spacing_old"]), ([], []))
+
+    def test_packages_build_lists_and_agent_instructions_are_not_documentation(self):
+        # Intent: a file that something runs or obeys is never proven harmless as documentation.
+        paths = ["requirements.txt", "CMakeLists.txt", "skills/bake/SKILL.md", "site/menu.mdx"]
+        found = self.measure({p: "a\n" for p in paths}, {p: "b\n" for p in paths})
+        self.assertEqual({f["path"]: (f["bucket"], f["proven"]) for f in found["files"]},
+                         {"requirements.txt": ("build", False), "CMakeLists.txt": ("build", False),
+                          "skills/bake/SKILL.md": ("instructions", False), "site/menu.mdx": ("frontend", False)})
+
+    def test_a_test_removed_in_a_language_without_an_add_on_blocks_a_whole_yes(self):
+        # Intent: a change that takes proof away is read, whatever language the tests are written in.
+        kept = "def test_rise(self):\n    self.assertEqual(rise(1), 2)\n"
+        gone = "def test_salt(self):\n    self.assertEqual(salt(1), 20)\n"
+        path = "tests/test_dough.py"
+        for name, after in (("one test", kept), ("the whole file", None)):
+            with self.subTest(name):
+                found = self.measure({path: kept + gone, "notes.md": "n\n"}, {path: after, "notes.md": "m\n"})
+                self.assertEqual([t["path"] for t in found["removed_tests"]], [path])
+                self.assertEqual(found["small"]["reason"], "it removes or renames tests")
+                self.assertEqual([h["path"] for h in found["checklist_hits"]["tests-off"]], [path])
+
+    def test_a_migration_no_add_on_reads_is_not_said_to_do_more_than_add(self):
+        # Intent: what the page lists as measured was measured.
+        found = self.measure({"readme.md": "x\n"}, {"db/migrations/1.sql": "create table loaf (id int);\n"})
+        self.assertEqual(found["radar"]["undo"], {"level": "high", "why": "the database change could not be read, so it may "
+                                                                        "do more than add"})
+
+
+class Proof(unittest.TestCase):
+    def test_server_tests_of_a_script_repository_are_not_called_web_page_tests(self):
+        # Intent: the page says truly what tests came with a change, also where server and pages share one language.
+        files = [["tests", "\\.test\\.ts$"], ["frontend", "^web/"], ["backend", "\\.ts$"]]
+        repo = change(self, {"server/pay.ts": "a\n", "server/pay.test.ts": "a\n"},
+                      {"server/pay.ts": "b\n", "server/pay.test.ts": "b\nc\n"})
+        measured = facts.collect(repo.path, "change", rules(add_ons=["typescript"], path_groups=files))
+        self.assertEqual(measured["radar"]["proof"]["why"], "3 lines of tests against 2 of server and 0 of web page code")
+        self.assertEqual(measured["radar"]["proof"]["level"], "low")
+
+
+class Map(unittest.TestCase):
+    def test_a_box_and_an_arrow_keep_their_ids_in_the_next_report(self):
+        # Intent: every map box and arrow has a lasting id, so a later report and a question can name the same one.
+        def model(names, order):
+            parts = [{"name": names[i], "files": [["web.ts"], ["till.ts"]][i]} for i in order]
+            where = {i: n for n, i in enumerate(order)}
+            return {"parts": parts, "arrows": [{"from": where[0], "to": where[1], "at": "web.ts:3"}]}
+
+        first = model(["Pages", "Till"], [0, 1])
+        boxes, arrows = page.name_map(first, [], {})
+        later = model(["Web pages", "Checkout"], [1, 0])
+        page.name_map(later, boxes, arrows)
+        ids = lambda m: {p["files"][0]: p["id"] for p in m["parts"]}
+        self.assertEqual(ids(later), ids(first))
+        self.assertEqual(later["arrows"][0]["id"], first["arrows"][0]["id"])
+
+
+class FirstLook(unittest.TestCase):
+    def test_a_sign_in_in_the_host_address_is_not_shown(self):
+        # Intent: the setup talk shows where the repository lives without showing a credential kept in its address.
+        repo = change(self, {"Bakery/menu.py": "a\n"}, {"Bakery/menu.py": "b\n"})
+        repo.git("remote", "add", "origin", "https://someone:s3cret@example.com/demo/shop.git")
+        found = scan.look(repo.path)
+        self.assertIn("https://example.com/demo/shop.git", found)
+        self.assertNotIn("s3cret", found)
+
+
+if __name__ == "__main__":
+    unittest.main()

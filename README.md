@@ -53,6 +53,12 @@ Agent skills by [@mkelk](https://github.com/mkelk), installable with the
   Start at **[skills/research-loop/README.md](skills/research-loop/README.md)**: where the files
   live and an example.
 
+- **[pr-report](skills/pr-report/)** — one HTML report on a finished pull request, merge request
+  or branch: a person settles a few points and it shows whether the change can be approved, with
+  what to skim and what can probably be approved unread. `/pr-report <number, branch or commit>`;
+  `/pr-report setup` once per repository, a short talk that grounds it there.
+  See **[skills/pr-report/README.md](skills/pr-report/README.md)**.
+
 - **[joe](skills/joe/)** — type `/joe` after a long agent answer and get the same thing back
   short and in plain English: bottom line first, no hedging, and plain words in place of dense technical wording.
   Rewrite only — it does no new work. See [skills/joe/README.md](skills/joe/README.md).
@@ -73,6 +79,7 @@ Agent skills by [@mkelk](https://github.com/mkelk), installable with the
 | Coordinate several dmtix increments that run side by side | **streams** |
 | Plan above the increments, for pieces that several streams build together | **roadmap** (beside streams) |
 | Answer a question whose answer is knowledge or a decision, not a feature | **research-loop** |
+| Review a finished change and know what still needs your eyes | **pr-report** |
 
 How they hand over: dmtix runs on ticks, so every increment is an epic of ticks. When more
 than one increment runs at once, the streams seat coordinates them, and roadmap sits beside
@@ -129,14 +136,15 @@ out of a public repo would itself be the leak. Without it the check stops with a
 never passes by default.
 
 ```bash
-git config core.hooksPath hooks     # once per clone: pushes run hooks/pre-push
+git config core.hooksPath hooks     # once per clone: commits and pushes run the checks in hooks/
 scripts/leak-check                  # the tracked files as they are now: names, lines,
                                     #   strings inside binary files, symlink targets
 scripts/leak-check --history        # every commit on every ref: the same, plus messages,
                                     #   authors, ref names and annotated tags
 ```
 
-The hook checks the name of each ref being pushed and the file names, lines, binary files,
+Each commit is checked too: `hooks/pre-commit` reads the staged content and `hooks/commit-msg` the
+message. Before a push, `hooks/pre-push` checks the name of each ref being pushed and the file names, lines, binary files,
 messages and author names of the commits (and any annotated tag) being pushed, and refuses the
 push on a hit. A hit prints as `file:line: <kind>` and never shows the matched value; a file or
 ref name that is itself the hit prints as a hash. A line that is reviewed and fine goes in
@@ -144,7 +152,7 @@ ref name that is itself the hit prints as a hash. A line that is reviewed and fi
 it; a file-name hit prints its own entry); the file takes exact lines only, never patterns.
 
 Beside it, `scripts/size-check` holds the skills an agent loads whole to a size budget: each
-`SKILL.md`, `README.md` and `references/*.md` (recipes too) of `streams`, `roadmap` and `research-loop` under 16 KB,
+`SKILL.md`, `README.md` and `references/*.md` (recipes too) of `streams`, `roadmap`, `research-loop` and `pr-report` under 16 KB,
 `streams/references/status.md` under 24 KB. A file over budget prints with its size and the check
 fails; `--top 3` also prints the largest. The pre-push hook runs both; to run them by hand:
 

@@ -1,0 +1,669 @@
+#!/usr/bin/env python3
+"""Puts Claude's judgement together with the measured facts and refuses anything that does not hold.
+
+The facts are measured again from the repository here, so nothing edited in the work folder can change them.
+Judgement may only move lines to closer reading or raise a radar level.
+
+usage: check.py <work folder with facts.json and judgement.json>
+"""
+import difflib, hashlib, json, os, re, sys
+from common import git, blob, expand, ranges, bucket
+from facts import measure, changed_files
+import hosts, setupfile
+
+LEVELS = ["low", "medium", "high"]
+GENERAL = {"reach": "Reach", "behaviour": "Behaviour", "undo": "Undo", "proof": "Proof", "newness": "Newness"}
+RULE_NAMES = {
+    "spacing": ("Spacing", "The line is blank, or only its spacing changed where spacing changes nothing"),
+    "generated": ("Generated database files", "The migration model and the snapshot agree"),
+    "translations": ("Translations", "Keys, placeholders, script and links were compared"),
+    "assets": ("Icons", "Each icon was searched for script and outside links"),
+    "docs": ("Documentation", "Documentation only"),
+    "small": ("A small change", "Small, and away from sensitive areas"),
+}
+
+
+class Refused(Exception):
+    pass
+
+
+def directions(rules):
+    """The setup's sensitive areas, then the five every change is measured on."""
+    return dict({a["id"]: a["name"][:1].upper() + a["name"][1:] for a in rules["sensitive"]}, **GENERAL)
+
+
+def shape(value, keys, where, required=()):
+    if not isinstance(value, dict):
+        raise Refused("%s must be an object" % where)
+    extra = set(value) - set(keys)
+    if extra:
+        raise Refused("%s has keys this report does not take: %s" % (where, ", ".join(sorted(extra))))
+    missing = [k for k in required if k not in value]
+    if missing:
+        raise Refused("%s lacks %s" % (where, ", ".join(missing)))
+    return value
+
+
+def text(value, where, limit=900):
+    if not isinstance(value, str) or not value.strip():
+        raise Refused("%s must be a sentence" % where)
+    if len(value) > limit:
+        raise Refused("%s is longer than %d characters" % (where, limit))
+    return value.strip()
+
+
+def file_of(files, path, where):
+    if path not in files:
+        raise Refused("%s names %r, which this change does not touch" % (where, path))
+    return files[path]
+
+
+def lines_in(files, r, where):
+    """The changed lines a range takes. A range of new lines takes the lines removed at the same spot along."""
+    shape(r, ("path", "side", "start", "end"), where, ("path", "start", "end"))
+    f = file_of(files, r["path"], where)
+    side, start, end = r.get("side", "new"), r["start"], r["end"]
+    if side not in ("new", "old") or not isinstance(start, int) or not isinstance(end, int) or not 1 <= start <= end:
+        raise Refused("%s is not a range of lines" % where)
+    found = set()
+    if side == "old":
+        found |= {(f["path"], "old", n) for n in expand(f["removed"]) if start <= n <= end}
+    else:
+        found |= {(f["path"], "new", n) for n in expand(f["added"]) if start <= n <= end}
+        gone = expand(f["removed"])
+        for a, b, c, d in f["hunks"]:
+            if b and c <= end and c + max(d, 1) - 1 >= start:
+                found |= {(f["path"], "old", n) for n in range(a, a + b) if n in gone}
+    return found
+
+
+def proofs_of(value, where, real, facts, files, required=False):
+    """Links that back a statement. A statement with none is shown as not checked."""
+    if value is None:
+        value = []
+    if not isinstance(value, list) or len(value) > 6:
+        raise Refused("%s proof must be a list of at most six" % where)
+    if required and not value:
+        raise Refused("%s needs proof: the line, test or file that shows it" % where)
+    change, out = facts["change"], []
+    for x in value:
+        shape(x, ("path", "side", "line", "end"), where + " proof", ("path", "line"))
+        start, end = x["line"], x.get("end", x["line"])
+        if not isinstance(start, int) or not isinstance(end, int):
+            raise Refused("%s proof needs line numbers" % where)
+        old = x.get("side") == "old"
+        path = x["path"]
+        if old and path in files:
+            path = files[path]["old_path"]
+        url = real(change["base"] if old else change["head"], path, start, end, where)
+        out.append({"url": url, "label": "%s:%d%s" % (path.rsplit("/", 1)[-1], start, " before" if old else "")})
+    return out
+
+
+def pair_up(old, new, a, b, c, d):
+    """Within one hunk, put a removed line beside the added line most like it, keeping both in order."""
+    if b * d == 0 or b * d > 2500 or b == d == 1:
+        return [("change", a + k if k < b else None, c + k if k < d else None) for k in range(max(b, d))]
+    score = {}
+    for i in range(b):
+        for j in range(d):
+            r = difflib.SequenceMatcher(None, old[a - 1 + i].strip(), new[c - 1 + j].strip(), autojunk=False).ratio()
+            if r >= 0.5 and old[a - 1 + i].strip():
+                score[i, j] = r
+    best = [[0] * (d + 1) for _ in range(b + 1)]
+    for i in range(b - 1, -1, -1):
+        for j in range(d - 1, -1, -1):
+            best[i][j] = max(best[i + 1][j], best[i][j + 1], best[i + 1][j + 1] + score.get((i, j), -1))
+    rows, i, j = [], 0, 0
+    while i < b or j < d:
+        if (i, j) in score and best[i][j] == best[i + 1][j + 1] + score[i, j]:
+            rows.append(("change", a + i, c + j))
+            i, j = i + 1, j + 1
+        elif i < b and (j == d or best[i][j] == best[i + 1][j]):
+            rows.append(("change", a + i, None))
+            i += 1
+        else:
+            rows.append(("change", None, c + j))
+            j += 1
+    return rows
+
+
+def cut(line, limit):
+    return line if len(line) <= limit else line[:limit] + "\u2026"
+
+
+def side_by_side(repo, change, f, r, taken):
+    """Rows of old and new code around one range: (kind, old number, old text, new number, new text, moved)."""
+    old = blob(repo, change["base"], f["old_path"]) or [] if f["status"] != "A" else []
+    new = blob(repo, change["head"], f["path"]) or [] if f["status"] != "D" else []
+    is_old = r.get("side") == "old"
+    moved_old, moved_new = expand(f["moved_old"]), expand(f["moved_new"])
+    pairs, i, j = [], 1, 1
+    # git's own alignment: unchanged lines pair one to one, and each hunk pairs its two sides in order.
+    for a, b, c, d in f["hunks"] + [[len(old) + 1, 0, len(new) + 1, 0]]:
+        first_old, first_new = a if b else a + 1, c if d else c + 1
+        while i < first_old and j < first_new:
+            pairs.append(("same", i, j))
+            i, j = i + 1, j + 1
+        pairs += pair_up(old, new, a, b, c, d)
+        i, j = first_old + b, first_new + d
+    wanted = [n for n, (_, o, w) in enumerate(pairs)
+              if (o if is_old else w) is not None and r["start"] <= (o if is_old else w) <= r["end"]]
+    if not wanted:
+        return []
+    lo, hi = max(0, wanted[0] - 2), min(len(pairs), wanted[-1] + 3)
+    rows = []
+    for kind, o, w in pairs[lo:hi][:40]:
+        rows.append({"kind": kind, "old": o, "new": w,
+                     "old_text": cut(old[o - 1], 400) if o and o <= len(old) else None,
+                     "new_text": cut(new[w - 1], 400) if w and w <= len(new) else None,
+                     "moved": (o in moved_old) or (w in moved_new)})
+    return rows
+
+
+def fingerprint(repo, change, files, lines):
+    """Changes when any line of a point changes, and not when code around it only shifts."""
+    h, cache = hashlib.sha256(), {}
+    for path, side, n in sorted(lines):
+        f = files[path]
+        if (path, side) not in cache:
+            cache[path, side] = blob(repo, change["base"] if side == "old" else change["head"],
+                                     f["old_path"] if side == "old" else path) or []
+        h.update(("%s|%s|%s\n" % (path, side, cache[path, side][n - 1].strip())).encode())
+    return h.hexdigest()[:16]
+
+
+def function_name(f, lines):
+    new = {n for path, side, n in lines if side == "new" and path == f["path"]}
+    hits = {name: len(new & expand(rs)) for name, rs in f["functions"].items()}
+    return max(hits, key=hits.get) if hits and max(hits.values()) else ""
+
+
+def reader_list(value, key, where, files):
+    """What one reader raised, before the two lists were put together: [(id, title, lines)]."""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or not isinstance(value.get(key), list):
+        raise Refused("%s must hold a list called %s" % (where, key))
+    out = []
+    for i, p in enumerate(value[key], 1):
+        lines = set()
+        for r in (p.get("ranges") or [p]):
+            got = lines_in(files, {k: r[k] for k in ("path", "side", "start", "end") if k in r}, "%s %d" % (where, i))
+            lines |= got
+        if not lines:
+            raise Refused("%s %d holds no changed line" % (where, i))
+        out.append((str(p.get("id", i)), text(p.get("title"), "%s %d title" % (where, i), 200), lines))
+    return out
+
+
+def build(facts, judgement, repo, rules, first=None, second=None):
+    files = {f["path"]: f for f in facts["files"]}
+    change = facts["change"]
+    host, DIRECTIONS = hosts.host(rules), directions(rules)
+    ids = [a["id"] for a in rules["sensitive"]]
+    shape(judgement, ("title", "summary", "places", "skim", "radar", "proof", "release", "asked",
+                      "notes", "checklist", "parts", "arrows", "skim_reasons", "dropped", "walk", "terms"), "judgement",
+          ("title", "summary", "places", "asked", "parts", "walk"))
+    links, peek = [], {}
+    def real(sha, path, start, end, where):
+        body = blob(repo, sha, path)
+        if body is None or not 1 <= start <= end <= len(body):
+            raise Refused("%s points at %s lines %s-%s, which do not exist" % (where, path, start, end))
+        url = host.link(sha, path, start, end)
+        links.append({"url": url, "sha": sha, "path": path, "start": start, "end": end})
+        shown = [cut(line, 110) for line in body[start - 1:min(end, start + 7)]]
+        peek[url] = "%s, line %d\n%s%s" % (path.rsplit("/", 1)[-1], start, "\n".join(shown), "\n..." if end > start + 7 else "")
+        return url
+
+    every, spaced = set(), set()
+    for f in facts["files"]:
+        for side, key, sp in (("new", "added", "spacing_new"), ("old", "removed", "spacing_old")):
+            every |= {(f["path"], side, n) for n in expand(f[key])}
+            spaced |= {(f["path"], side, n) for n in expand(f[sp])}
+
+    group = {}
+    for line in every:
+        f = files[line[0]]
+        group[line] = "spacing" if line in spaced else f["bucket"] if f["proven"] else "skim"
+
+    floor = set()
+    for f in facts["files"]:
+        if f["bucket"] == "migration":
+            floor |= {l for l in every - spaced if l[0] == f["path"]}
+    for c in facts["removed_conditions"]:
+        if c["bucket"] == "backend" and c["areas"]:
+            floor.add((c["path"], "old", c["line"]))
+
+    places = judgement["places"]
+    if not isinstance(places, list) or len(places) > 10:
+        raise Refused("places must be a list of at most ten")
+    removed = {(c["path"], "old", c["line"]) for c in facts["removed_conditions"] if c["areas"]}
+    item_ids = [c["id"] for c in rules["checklist"]]
+    out_places, close = [], set()
+    for i, p in enumerate(places, 1):
+        where = "place %d" % i
+        shape(p, ("title", "kind", "question", "text", "answer", "proof", "options", "checklist", "second", "tags",
+                  "ranges", "show"), where, ("title", "kind", "text", "answer", "ranges"))
+        kind = p["kind"]
+        if kind not in ("settled", "fault", "decide"):
+            raise Refused("%s: kind is settled, fault or decide" % where)
+        if not isinstance(p["ranges"], list) or not p["ranges"]:
+            raise Refused("%s needs at least one range of lines" % where)
+        mine = set()
+        for r in p["ranges"]:
+            got = lines_in(files, r, where) - spaced
+            if not got:
+                raise Refused("%s: %s %s-%s holds no changed line" % (where, r["path"], r["start"], r["end"]))
+            mine |= got
+        whole_mine = set(mine)
+        mine -= close
+        close |= mine
+        question, options = None, []
+        if kind == "settled":
+            if whole_mine & removed:
+                raise Refused("%s removes a condition in code about a sensitive area (%s), so a person decides it"
+                              % (where, ", ".join(ids)))
+        else:
+            question = text(p.get("question"), where + " question", 240)
+            if question.count("?") != 1 or not question.endswith("?"):
+                raise Refused("%s must ask exactly one question" % where)
+            options = p.get("options")
+            if not isinstance(options, list) or not 3 <= len(options) <= 4:
+                raise Refused("%s needs three or four answers" % where)
+            for o in options:
+                shape(o, ("label", "effect", "record"), where + " answer", ("label", "effect", "record"))
+                if o["effect"] not in ("green", "red", "open"):
+                    raise Refused("%s: an answer's effect is green, red or open" % where)
+            if {o["effect"] for o in options} != {"green", "red", "open"}:
+                raise Refused("%s needs an answer for each of green, red and open" % where)
+            options = [{"label": text(o["label"], where + " answer", 140), "effect": o["effect"],
+                        "record": text(o["record"], where + " record", 240)} for o in options]
+            # The page knows the chosen answer by its record sentence.
+            if len({o["record"] for o in options}) != len(options):
+                raise Refused("%s: two answers share a record sentence" % where)
+        ticked = p.get("checklist", [])
+        if any(c not in item_ids for c in ticked):
+            raise Refused("%s names a checklist item that does not exist" % where)
+        out_places.append({"title": text(p["title"], where + " title", 140), "kind": kind, "question": question,
+                           "options": options, "text": text(p["text"], where + " text", 600),
+                           "answer": text(p["answer"], where + " answer", 600),
+                           "proof": proofs_of(p.get("proof"), where, real, facts, files, required=kind != "decide"),
+                           "lines": len(mine), "all_lines": whole_mine, "checklist": ticked,
+                           "second": [str(x) for x in p.get("second", [])],
+                           "tags": [text(t, where + " tag", 40) for t in p.get("tags", [])][:4],
+                           "ranges": p["ranges"], "show": p.get("show") or p["ranges"][:2]})
+    missed = floor - close
+    if missed:
+        named = sorted({(p, s) for p, s, _ in missed})
+        raise Refused("these lines must be in a place (database changes, removed server conditions in sensitive files): %s"
+                      % "; ".join("%s (%s) %s" % (p, s, ", ".join("%d-%d" % tuple(r) for r in
+                                  ranges(n for q, t, n in missed if (q, t) == (p, s)))) for p, s in named))
+    for line in close:
+        group[line] = "close"
+
+    moved = set()
+    for r in judgement.get("skim", []):
+        moved |= lines_in(files, r, "skim")
+    for line in moved:
+        if group[line] != "close":
+            group[line] = "skim"
+
+    radar = {}
+    given = judgement.get("radar", {})
+    shape(given, DIRECTIONS, "radar")
+    for key, name in DIRECTIONS.items():
+        measured = facts["radar"][key]
+        g = shape(given.get(key, {}), ("level", "why", "proof"), "radar " + key)
+        level = g.get("level", measured["level"])
+        if level not in LEVELS:
+            raise Refused("radar %s: level must be low, medium or high" % key)
+        if LEVELS.index(level) < LEVELS.index(measured["level"]):
+            raise Refused("radar %s is measured %s and may only be raised" % (key, measured["level"]))
+        radar[key] = {"name": name, "level": level, "why": text(g["why"], "radar " + key, 300) if "why" in g else None,
+                      "measured": measured["why"],
+                      "proof": proofs_of(g.get("proof"), "radar " + key, real, facts, files)}
+
+    # Every claim about the change that is not measured has to point at something real.
+    outside = facts["outside"]
+    direct = {(p, "new", n) for p, rs in outside["files"].items() for n in expand(rs)}
+    for i, p in enumerate(out_places, 1):
+        p["links"], p["code"] = [], []
+        for r in p["ranges"]:
+            f = files[r["path"]]
+            old = r.get("side") == "old"
+            sha, path = (change["base"], f["old_path"]) if old else (change["head"], f["path"])
+            p["links"].append({"label": "%s, lines %d to %d%s" % (path.rsplit("/", 1)[-1], r["start"], r["end"],
+                                                                   " before the change" if old else ""),
+                               "url": real(sha, path, r["start"], r["end"], "place %d" % i)})
+        shown = set()
+        for r in p.pop("show")[:3]:
+            lines_in(files, r, "place %d show" % i)
+            f = files[r["path"]]
+            rows = side_by_side(repo, change, f, r, p["all_lines"])
+            if rows:
+                p["code"].append({"path": r["path"], "rows": rows})
+            shown |= {(r["path"], side, row[side]) for row in rows for side in ("old", "new") if row[side]}
+        mine = p.pop("all_lines")
+        p["shown"], p["covered"] = len(mine & shown), len(mine)
+        p["outside"] = len(mine & direct)
+        p["moved"] = sum(1 for path, side, n in mine
+                         if n in expand(files[path]["moved_new" if side == "new" else "moved_old"]))
+        p["paths"] = sorted({path for path, _, _ in mine})
+        p["fingerprint"] = fingerprint(repo, change, files, mine)
+        lead = max(p["paths"], key=lambda q: sum(x[0] == q for x in mine))
+        p["key"] = [lead, function_name(files[lead], mine)]
+        p["mine"] = mine
+
+    # What each reader raised on its own, told from the lines, not from what anyone says afterwards.
+    firsts = reader_list(first, "places", "first", files)
+    seconds = reader_list(second, "findings", "second", files)
+    dropped = {}
+    for d in judgement.get("dropped", []):
+        shape(d, ("from", "id", "why"), "dropped", ("from", "id", "why"))
+        dropped[d["from"], str(d["id"])] = text(d["why"], "dropped", 300)
+    not_points = []
+    for who, listed in (("first", firsts), ("second", seconds)):
+        for ident, title, lines in listed or []:
+            if who == "second":
+                kept = [p for p in out_places if ident in p["second"]]
+                for p in kept:
+                    if not p["mine"] & lines:
+                        raise Refused("a place names second finding %s but shares no line with it" % ident)
+            else:
+                kept = [p for p in out_places if p["mine"] & lines]
+            if not kept:
+                if (who, ident) not in dropped:
+                    raise Refused("%s reader's %s %r is in no place; keep it or drop it with a reason" % (who, ident, title))
+                not_points.append({"who": who, "title": title, "why": dropped[who, ident]})
+    if seconds is not None:
+        known = {i for i, _, _ in seconds}
+        for p in out_places:
+            if set(p["second"]) - known:
+                raise Refused("a place names a second finding that does not exist")
+    for p in out_places:
+        a = any(p["mine"] & lines for _, _, lines in firsts or [])
+        b = bool(p["second"])
+        p["found"] = None if seconds is None or firsts is None else "both" if a and b else "second" if b else "first"
+        del p["mine"]
+
+    proof = None
+    if judgement.get("proof"):
+        pr = shape(judgement["proof"], ("columns", "rows", "note"), "proof", ("columns", "rows"))
+        columns = pr["columns"]
+        if not columns or any(c not in rules["user_types"] for c in columns):
+            raise Refused("proof columns must come from the setup's user types: %s; leave proof out when it has none"
+                          % (", ".join(rules["user_types"]) or "it has none"))
+        rows = []
+        for row in pr["rows"]:
+            shape(row, ("what", "cells"), "proof row", ("what", "cells"))
+            if len(row["cells"]) != len(columns):
+                raise Refused("a proof row needs one cell per user type")
+            cells = []
+            for c in row["cells"]:
+                shape(c, ("state", "path", "line"), "proof cell", ("state",))
+                if c["state"] not in ("tested", "none", "refused", "na"):
+                    raise Refused("a proof cell is tested, none, refused or na")
+                url = None
+                if c["state"] in ("tested", "refused"):
+                    if "path" not in c or "line" not in c or bucket(rules, c["path"]) != "tests":
+                        raise Refused("a tested or refused cell names a test file and line")
+                    url = real(change["head"], c["path"], c["line"], c["line"], "proof")
+                cells.append({"state": c["state"], "url": url})
+            rows.append({"what": text(row["what"], "proof row", 140), "cells": cells})
+        proof = {"columns": columns, "rows": rows,
+                 "note": text(pr["note"], "proof note", 400) if pr.get("note") else None}
+
+    asked, seen = [], set()
+    for a in judgement["asked"]:
+        shape(a, ("issue", "text", "proof"), "asked row", ("issue", "text"))
+        if a["issue"] != "Not in an issue":
+            number = re.fullmatch(r"#(\d+)", a["issue"])
+            if not number or int(number.group(1)) not in change["issues"]:
+                raise Refused("asked names %s, which the history does not tie to this change" % a["issue"])
+            seen.add(int(number.group(1)))
+        asked.append({"issue": a["issue"], "text": text(a["text"], "asked", 300),
+                      "proof": proofs_of(a.get("proof"), "asked", real, facts, files)})
+    if set(change["issues"]) - seen:
+        raise Refused("asked lacks a row for %s" % ", ".join("#%d" % n for n in sorted(set(change["issues"]) - seen)))
+
+    release = None
+    if judgement.get("release"):
+        rl = shape(judgement["release"], ("intro", "steps", "note"), "release", ("intro", "steps"))
+        release = {"intro": text(rl["intro"], "release intro", 400),
+                   "steps": [{"title": text(shape(s, ("title", "text", "proof"), "release step", ("title", "text"))["title"], "step", 80),
+                              "text": text(s["text"], "step", 300),
+                              "proof": proofs_of(s.get("proof"), "release step", real, facts, files)} for s in rl["steps"]][:4],
+                   "note": text(rl["note"], "release note", 400) if rl.get("note") else None}
+
+    answers = judgement.get("checklist", {})
+    shape(answers, [c["id"] for c in rules["checklist"]], "checklist")
+    checklist = []
+    for item in rules["checklist"]:
+        hits = facts["checklist_hits"].get(item["id"], [])
+        a = answers.get(item["id"])
+        if hits and not a:
+            raise Refused("checklist %s has hits and needs an answer" % item["id"])
+        row = {"id": item["id"], "title": item["title"], "question": item["question"], "answer": None, "flag": False,
+               "places": [n for n, p in enumerate(out_places, 1) if item["id"] in p["checklist"]],
+               "proof": []}
+        if a:
+            shape(a, ("answer", "flag", "proof"), "checklist " + item["id"], ("answer", "flag"))
+            row.update(answer=text(a["answer"], "checklist " + item["id"], 500), flag=bool(a["flag"]),
+                       proof=proofs_of(a.get("proof"), "checklist " + item["id"], real, facts, files))
+        checklist.append(row)
+
+    small = facts["small"]
+    whole = bool(small["ok"]) and not facts["gates"] and not close and not moved and (all(v["level"] != "high" or k == "proof" and facts["radar"][k]["level"] == "high"
+                                                                  for k, v in radar.items())
+                                                              and not any(row["flag"] for row in checklist))
+    if whole:
+        for line in group:
+            if group[line] == "skim":
+                group[line] = "small"
+
+    # Every line in exactly one group, counted against git's own total.
+    total = sum(f["added_n"] + f["removed_n"] for f in changed_files(repo, change["base"], change["head"]))
+    counts = {"close": 0, "skim": 0, "unread": 0}
+    for g in group.values():
+        counts[g if g in ("close", "skim") else "unread"] += 1
+    if set(group) != every or sum(counts.values()) != total:
+        raise Refused("the three groups hold %d lines, but the change has %d" % (sum(counts.values()), total))
+
+    unread, by_group = [], {}
+    for line, g in group.items():
+        by_group.setdefault(g, {}).setdefault(line[0], 0)
+        by_group[g][line[0]] += 1
+    for rule, (label, meaning) in RULE_NAMES.items():
+        if rule not in by_group:
+            continue
+        held = by_group[rule]
+        results = sorted({files[p]["proof"] for p in held if files[p]["proof"]})
+        if rule == "spacing":
+            result = meaning
+        elif rule == "small":
+            result = small["reason"]
+        else:
+            result = "; ".join(results) or meaning
+        unread.append({"label": label, "lines": sum(held.values()), "result": result, "files": sorted(held)})
+
+    notes = []
+    for x in judgement.get("notes", [])[:8]:
+        x = {"text": x} if isinstance(x, str) else shape(x, ("text", "proof"), "note", ("text",))
+        notes.append({"text": text(x["text"], "note", 500), "proof": proofs_of(x.get("proof"), "note", real, facts, files)})
+
+    # The map: every changed file in exactly one named part, every arrow on a real line that names what it calls.
+    parts = judgement["parts"]
+    if not isinstance(parts, list) or not 1 <= len(parts) <= 8:
+        raise Refused("parts must be a list of one to eight")
+    for x in parts:
+        shape(x, ("name", "match", "column", "what"), "part", ("name", "match", "column", "what"))
+    names = [text(x["name"], "part name", 34) for x in parts]
+    def part_of(path):
+        return next((i for i, x in enumerate(parts) if any(re.search(rx, path) for rx in x["match"])), None)
+    where_is = {f["path"]: part_of(f["path"]) for f in facts["files"]}
+    lost = [p for p, i in where_is.items() if i is None]
+    if lost:
+        raise Refused("%d changed files are in no part, first %s" % (len(lost), lost[0]))
+    by_part = [{"name": names[i], "what": text(x["what"], "part", 200), "column": int(x["column"]),
+                "files": [], "lines": 0, "close": 0, "skim": 0, "unread": 0, "places": [], "url": None}
+               for i, x in enumerate(parts)]
+    for (path, _, _), g in group.items():
+        row = by_part[where_is[path]]
+        row["lines"] += 1
+        row[g if g in ("close", "skim") else "unread"] += 1
+    for f in facts["files"]:
+        by_part[where_is[f["path"]]]["files"].append(f["path"])
+    for row in by_part:
+        if not row["files"]:
+            raise Refused("part %r holds no changed file" % row["name"])
+        code = [files[p] for p in row["files"] if files[p]["added"] and files[p]["bucket"] != "generated"]
+        if not code:
+            code = [files[p] for p in row["files"] if files[p]["added"]]
+        if code:
+            f = max(code, key=lambda f: f["added_n"])
+            start, end = f["added"][0]
+            row["url"] = real(change["head"], f["path"], start, end, "part " + row["name"])
+    for n, p in enumerate(out_places, 1):
+        for i in sorted({where_is[q] for q in p["paths"]}):
+            by_part[i]["places"].append(n)
+    arrows = []
+    for x in judgement.get("arrows", [])[:12]:
+        shape(x, ("from", "to", "label", "path", "line", "symbol"), "arrow", ("from", "to", "label", "path", "line", "symbol"))
+        if x["from"] not in names or x["to"] not in names or x["from"] == x["to"]:
+            raise Refused("an arrow goes from one named part to another")
+        url = real(change["head"], x["path"], x["line"], x["line"], "arrow")
+        if part_of(x["path"]) != names.index(x["from"]) or x["symbol"] not in blob(repo, change["head"], x["path"])[x["line"] - 1]:
+            raise Refused("the arrow %s to %s: %s line %d is not in the first part or does not name %s"
+                          % (x["from"], x["to"], x["path"], x["line"], x["symbol"]))
+        arrows.append({"from": names.index(x["from"]), "to": names.index(x["to"]),
+                       "label": text(x["label"], "arrow", 60), "url": url,
+                       "at": "%s:%d" % (x["path"].rsplit("/", 1)[-1], x["line"])})
+
+    # Skim always says why: each part with skim lines, and each sensitive server file there, has its own reason.
+    reasons = judgement.get("skim_reasons", {})
+    pieces = {"%s:%s" % (p["path"], p["name"]): p for p in facts["pieces"]}
+    shape(reasons, names + list(files) + list(pieces), "skim_reasons")
+    # A changed function no place holds is named with why it needs no question, so that none is passed over unsaid.
+    unasked = {}
+    for key, p in pieces.items():
+        lines = {(p["path"], side, n) for side in ("new", "old") for n in expand(p[side])}
+        if not lines & close:
+            unasked[key] = lines
+    skim_files = {path for (path, _, _), g in group.items() if g == "skim"}
+    sensitive = sorted(p for p in skim_files if files[p]["bucket"] == "backend" and files[p]["areas"])
+    need = [row["name"] for row in by_part if row["skim"]] + sensitive + list(unasked)
+    missing = [k for k in need if k not in reasons]
+    if missing:
+        raise Refused("skim_reasons lacks %d entries: %s" % (len(missing), ", ".join(missing)))
+    # One sentence on two functions says nothing about either, and can call the larger change what only the smaller is.
+    said = {}
+    for key in unasked:
+        said.setdefault(" ".join(text(reasons[key], "skim reason", 300).split()).casefold().rstrip("."), []).append(key)
+    shared = [", ".join(keys) for keys in said.values() if len(keys) > 1]
+    if shared:
+        raise Refused("skim_reasons gives one sentence to several listed functions, write each from that function's own "
+                      "changed lines: %s" % "; ".join(shared))
+    for row in by_part:
+        row["reason"] = text(reasons[row["name"]], "skim reason", 300) if row["skim"] else None
+    names_of = dict({a["id"]: a["name"] for a in rules["sensitive"]}, database="the database", settings="settings and pipeline")
+    sensitive = [{"path": p, "areas": [names_of[a] for a in files[p]["areas"]],
+                  "lines": sum(1 for (q, _, _), g in group.items() if q == p and g == "skim"),
+                  "why": text(reasons[p], "skim reason", 300)} for p in sensitive]
+
+    listed = []
+    for key, lines in unasked.items():
+        p = pieces[key]
+        sha, path, first = ((change["head"], p["path"], p["new"][0][0]) if p["new"]
+                            else (change["base"], files[p["path"]]["old_path"], p["old"][0][0]))
+        listed.append({"path": p["path"], "name": p["name"], "lines": len(lines), "removed": not p["new"],
+                       "line": first, "url": real(sha, path, first, first, "skim reason"),
+                       "why": text(reasons[key], "skim reason", 300)})
+
+    walk = text(judgement["walk"], "walk", 400)
+
+    terms = judgement.get("terms", {})
+    if not isinstance(terms, dict) or len(terms) > 30:
+        raise Refused("terms must map at most thirty words to what they mean")
+    terms = {text(k, "term", 40): text(v, "term %s" % k, 220) for k, v in terms.items()}
+
+    # Every file the page names can be opened: as it is after the change, or before it when the change removes it.
+    per_file = {}
+    for (path, _, _), g in group.items():
+        held = per_file.setdefault(path, {"close": 0, "skim": 0, "unread": 0})
+        held[g if g in ("close", "skim") else "unread"] += 1
+    shown_files = {}
+    for f in facts["files"]:
+        gone = f["status"] == "D"
+        url = host.link(change["base"] if gone else change["head"], f["old_path"] if gone else f["path"])
+        diff = host.diff_url(change["number"], f["path"]) if change["number"] else None
+        shown_files[f["path"]] = dict(per_file.get(f["path"], {"close": 0, "skim": 0, "unread": 0}), url=url, diff=diff,
+                                      gone=gone, added=f["added_n"], removed=f["removed_n"])
+    outside_model = {"fingerprint": fingerprint(repo, change, files, direct), "merges": outside["merges"], "lines": outside["lines"], "last_day": outside["last_day"],
+                     "date": outside["date"], "files": sorted(((p, len(expand(rs))) for p, rs in outside["files"].items()),
+                                                            key=lambda x: -x[1])}
+    return {
+        "change": change, "totals": {"lines": total, "files": len(files)}, "counts": counts, "whole": whole,
+        "untested": facts["radar"]["proof"]["level"] == "high",
+        "small": small, "title": text(judgement["title"], "title", 160),
+        "summary": text(judgement["summary"], "summary", 500),
+        "places": out_places,
+        "radar": radar, "proof": proof, "release": release, "asked": asked, "unread": unread, "checklist": checklist,
+        "notes": notes, "programs": facts["programs"], "database": facts["database"], "history": facts["history"],
+        "last_day": facts["last_day"], "removed_tests": facts["removed_tests"],
+        "failed_rules": [(f["path"], f["proof"]) for f in facts["files"] if f["proof"] and not f["proven"]],
+        "binaries": [f["path"] for f in facts["files"] if f["binary"]],
+        "pipeline_notes": [n["text"] for n in rules["pipeline_notes"]
+                           if any(f["bucket"] == n["when_group"] and re.search(n["path"], f["path"]) for f in facts["files"])],
+        "links": links, "parts": by_part, "arrows": arrows, "not_points": not_points,
+        "sensitive_skim": sensitive, "unasked": listed, "walk": walk, "outside": outside_model, "second_ran": seconds is not None,
+        "moved": sum(len(expand(f["moved_new"])) for f in facts["files"]),
+        "terms": terms, "peek": peek, "files": shown_files,
+        "repo_name": rules["name"], "noun": host.noun.lower(), "areas": rules["sensitive"], "gates": facts["gates"],
+        "label": host.label(change["number"]) if change["number"] else "Branch %s" % change["branch"],
+        "change_url": host.change_url(change["number"]) if change["number"] else "",
+        "report_may_leave": rules["report_may_leave"], "setup": facts["setup"], "setup_changed": facts["setup_changed"],
+        "unplaced": facts["unplaced"], "not_named": facts["not_named"],
+    }
+
+
+def checked(work):
+    def read(name):
+        try:
+            with open(os.path.join(work, name), encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError) as e:
+            raise Refused("%s cannot be read: %s" % (name, e))
+    stored, judgement = read("facts.json"), read("judgement.json")
+    first = read("first.json")
+    second = read("second.json") if os.path.exists(os.path.join(work, "second.json")) else None
+    try:
+        rules, facts = measure(stored["repo"], stored["target"], stored.get("config"), stored.get("ends"))
+    except setupfile.Missing:
+        raise Refused("there is no setup file any more; start the setup talk")
+    except setupfile.Newer as e:
+        raise Refused("the setup file %s was added after this change began; run facts.py again with --config" % e)
+    except setupfile.Unusable as e:
+        raise Refused("the setup file cannot be used: %s" % e)
+    if (facts["change"]["base"], facts["change"]["head"]) != (stored["change"]["base"], stored["change"]["head"]):
+        raise Refused("the change has moved since facts.py ran; run facts.py and read the change again")
+    try:
+        return build(facts, judgement, stored["repo"], rules, first, second)
+    except (KeyError, TypeError, AttributeError, ValueError, IndexError, re.error) as e:
+        raise Refused("judgement.json has the wrong shape near %s" % e)
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit(__doc__)
+    try:
+        model = checked(sys.argv[1])
+    except Refused as e:
+        raise SystemExit("Refused: %s" % e)
+    c = model["counts"]
+    print("Passed. %d lines: %d read closely, %d skim, %d can probably be approved unread. %d links point at real lines."
+          % (model["totals"]["lines"], c["close"], c["skim"], c["unread"], len(model["links"])))
+
+
+if __name__ == "__main__":
+    main()
