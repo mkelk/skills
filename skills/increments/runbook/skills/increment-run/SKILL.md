@@ -11,7 +11,7 @@ The counterpart of dmtix's `go`. Your goal carries the approved plan; it outrank
 
 1. Read `.increments/method.md` and `.increments/shared.md` from the default branch, the repo's instructions and the docs the method file names.
 2. Run the shared file's `## Fresh copy` commands once if the copy has not had them.
-2b. If the plan names issues taken, claim each first through the `increment-issues` skill before any epic starts; one already taken is skipped and said in the story. If the run is dropped, release the claims.
+2b. If the plan names issues taken, claim each first through the `increment-issues` skill before any epic starts, with the claim comment it gives for a run (its last line is the run marker); one already taken is skipped and said in the story. If the run is dropped, release the claims.
 3. Note the part tests, the epic gate, the whole gate, the `## Review` → `epics:` line (default `check`), `Re-document` `when:` and its increment-end steps. Captain's choice for this setup: re-document once, at the end of the increment (`when: increment`); a repo may set `epic` in its own file, and then each epic part also re-documents.
 4. On a Careful run (method file `increments: careful`, or your task is Careful): before the first edit, record the validation plan from the plan's live proofs as your increments crew guidance on live says. Each live proof the crew can run is a required check; each human gate gets a planned gap, and one card asks the captain about them all. Start the epics without waiting for that card: the captain's answer counts at whatever version the run has reached. A file read, text search or a unit test verifies a done item; it is never a live pass.
 

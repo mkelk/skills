@@ -1011,6 +1011,23 @@ class IssuesFileTests(unittest.TestCase):
                      "Only through", "Ready means"):
             self.assertIn(rule, text)
 
+    def test_a_runs_claim_comment_ends_with_the_marker(self):
+        # The two patterns a repo's claim check reads: the claim line anywhere, the marker only as the final line.
+        claim = re.compile(r"^\s*(?:\*\*)?Taken(?:\*\*)? by `([A-Za-z0-9._-]+)`", re.M)
+        marker = re.compile(r"<!-- infinitary-run: ([A-Za-z0-9._-]+) -->")
+        skill = read_text("skills", "increment-issues", "SKILL.md")
+        section = skill.split("## An increment run's claim\n", 1)[1].split("\n## ", 1)[0]
+        comment = section.split("```\n", 2)[1]
+        for blank, value in (("<increment>", "sample-fixes"), ("<YYYY-MM-DD>", "2026-12-20"),
+                             ("<run id>", "run-sample-fixes-1a2b")):
+            self.assertEqual(comment.count(blank), 1, blank)
+            comment = comment.replace(blank, value)
+        self.assertEqual(claim.search(comment).group(1), "sample-fixes")
+        last = marker.fullmatch(comment.rstrip().split("\n")[-1])
+        self.assertIsNotNone(last, comment)
+        self.assertEqual(last.group(1), "run-sample-fixes-1a2b")
+        self.assertIn("run marker", read_text("skills", "increment-run", "SKILL.md"))
+
     def test_side_findings_go_to_the_backlog_not_the_issues(self):
         for path in (("skills", "increment-issues", "SKILL.md"), ("crew-issues.md",), ("guide.md",),
                      ("skills", "increment-run", "SKILL.md")):
