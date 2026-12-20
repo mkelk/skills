@@ -57,7 +57,8 @@ Agent skills by [@mkelk](https://github.com/mkelk), installable with the
   or branch: a person settles a few points and it shows whether the change can be approved, with
   what to skim and what can probably be approved unread. `/pr-report <number, branch or commit>`;
   `/pr-report setup` once per repository, a short talk that grounds it there.
-  See **[skills/pr-report/README.md](skills/pr-report/README.md)**.
+  New to it? Start at **[the guide](https://mkelk.github.io/skills/skills/pr-report/guide.html)**, or see
+  **[skills/pr-report/README.md](skills/pr-report/README.md)**.
 
 - **[joe](skills/joe/)** — type `/joe` after a long agent answer and get the same thing back
   short and in plain English: bottom line first, no hedging, and plain words in place of dense technical wording.

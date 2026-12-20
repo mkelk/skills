@@ -1,0 +1,132 @@
+{
+  "format": 1,
+  "name": "ghost",
+  "host": "github",
+  "web_url": "https://github.com/TryGhost/Ghost",
+  "add_ons": ["typescript"],
+  "path_groups": [
+    ["instructions", "(^|/)(AGENTS|CLAUDE|CONTEXT-MAP)\\.md$|(^|/)\\.(claude|agents|cursor|codex|amp)/"],
+    ["generated", "(^|/)pnpm-lock\\.yaml$|\\.snap$|(^|/)__snapshots__/|(^|/)generated/"],
+    ["translations", "/locales/([^/]+/[^/]+|context)\\.json$"],
+    ["docs", "^docs/|^\\.changeset/|\\.(md|mdx|txt)$|(^|/)LICENSE[^/]*$"],
+    ["assets", "\\.(svg|png|jpe?g|gif|webp|ico|ttf|woff2?)$"],
+    ["tests", "(^|/)(test|tests|e2e|__tests__|fixtures)/|\\.(test|spec)\\.[jt]sx?$"],
+    ["styles", "\\.(css|scss|pcss)$"],
+    ["build", "(^|/)(package\\.json|Dockerfile[^/]*|tsconfig[^/]*\\.json|nx\\.json|[^/]*\\.ya?ml|[^/]*\\.toml)$|^\\.github/|\\.config\\.[cm]?[jt]s$|^\\.[^/]+$"],
+    ["migration", "/data/migrations/"],
+    ["frontend", "^(apps|clients|koenig)/|\\.(tsx|jsx|hbs)$"],
+    ["backend", "\\.(ts|js|mjs|cjs|sh)$"]
+  ],
+  "sensitive": [
+    {
+      "id": "money",
+      "name": "payments and paid subscriptions",
+      "paths": "/server/(services|api/endpoints|web)/.*(stripe|checkout|tier|offer|subscription|payment|gift|donation)",
+      "content": "\\b(createCheckoutSession|createCheckoutSetupSession|cancelSubscription|updateSubscription)\\w*\\(",
+      "measure": "lines",
+      "high_from": 30,
+      "lasting": true,
+      "tip": "Changed code that decides what a member pays, or when a subscription starts, changes or ends."
+    },
+    {
+      "id": "access",
+      "name": "sign-in and who may read what",
+      "paths": "/server/(services/(auth|permissions|members/(middleware|members-ssr|members-api/members-api)|members-metafields/.*(visib|actions))|web/members/|web/shared/middleware/|api/endpoints/.*(session|members-account|identit))",
+      "content": "\\b(getMemberDataFromSession|getIdentityToken|exchangeTokenForSession|getMemberIdentityData|authenticate\\w*)\\(",
+      "measure": "checks",
+      "lasting": false,
+      "tip": "Changed code that decides who is signed in, and what a visitor, member or staff user may read or change."
+    },
+    {
+      "id": "people",
+      "name": "members' personal data",
+      "paths": "/server/(services/(members|members-metafields|members-importer|members-events|member-attribution)|data/exporter|api/endpoints/(members|member-))",
+      "measure": "lines",
+      "high_from": 40,
+      "lasting": true,
+      "tip": "Changed code that stores, shows, exports or deletes what Ghost knows about a member."
+    }
+  ],
+  "database": "/data/(migrations|schema)/",
+  "settings": "(^|/)\\.env|(^|/)Dockerfile|^\\.github/|/shared/config/",
+  "user_types": ["Visitor", "Free member", "Paying member", "Staff user"],
+  "programs": {"ghost/core": "Ghost server", "clients/admin": "Admin", "clients/portal": "Portal"},
+  "checklist": [
+    {
+      "id": "removed-check",
+      "title": "A check was taken away or weakened",
+      "question": "What gets through now that used to be stopped?",
+      "removed": "(\\bif\\b|&&|\\|\\||\\bthrow\\b|\\.filter\\(|\\bvalidate\\w*\\(|\\bpermissions\\b)"
+    },
+    {
+      "id": "tests-off",
+      "title": "A test was switched off or trimmed",
+      "question": "What is no longer proven, and was that meant?",
+      "groups": ["tests"],
+      "tests": true,
+      "content": "(\\bassert\\b|\\bexpect\\b|\\.(only|skip)\\()",
+      "added": "\\.(only|skip)\\("
+    },
+    {
+      "id": "money-moves",
+      "title": "What a member pays",
+      "question": "Can a member be charged twice, not at all, the wrong price, or keep paid access after paying stops?",
+      "paths": "/server/(services|api/endpoints)/.*(stripe|checkout|tier|offer|subscription|payment)",
+      "content": "(?i)(amount|price|currency|subscription|checkout|trial|discount)"
+    },
+    {
+      "id": "provider-calls",
+      "title": "Answers from Stripe or another outside service",
+      "question": "If the service fails, answers twice or answers late, who notices and what is left half done?",
+      "paths": "/server/services/(stripe|mail|email|newsletters|webhooks)",
+      "content": "(\\bcatch\\b|webhook|\\bstatus\\b|retry)"
+    },
+    {
+      "id": "access",
+      "title": "Who may call this",
+      "question": "Can a visitor, a member or a staff user now see or change something that is not theirs?",
+      "paths": "/server/(web|api/endpoints|services/members)/",
+      "content": "(permissions|apiType|member_uuid|req\\.member|session|identity|router\\.(get|post|put|delete))"
+    },
+    {
+      "id": "personal-data",
+      "title": "Personal data",
+      "question": "Is new personal data kept, shown, exported or deleted the way members were told?",
+      "paths": "(/server/data/(schema|exporter)/|/server/services/members)",
+      "content": "(?i)(email|name|address|phone|geolocation|metafield)"
+    },
+    {
+      "id": "data",
+      "title": "Stored data",
+      "question": "What happens to rows that are already stored, and can this be undone?",
+      "paths": "/data/(migrations|schema)/",
+      "path_is_enough": true,
+      "content": "(?i)(\\bdrop\\b|\\bdelete\\b|\\balter\\b|\\bupdate\\b|addTable|addColumn|dropColumn)"
+    },
+    {
+      "id": "promises",
+      "title": "What themes, integrations and apps rely on",
+      "question": "Does a theme, an integration or an app built on Ghost still get the names and shapes it expects?",
+      "paths": "/server/api/endpoints/(utils/serializers|.*\\.(js|ts)$)",
+      "content": "(\\bexport\\b|module\\.exports|permissions|options:|validation)"
+    },
+    {
+      "id": "settings",
+      "title": "Settings and secrets",
+      "question": "Does this need a new setting or secret where it runs, and is it there?",
+      "content": "(process\\.env|config\\.get\\()"
+    },
+    {
+      "id": "packages",
+      "title": "Code from elsewhere",
+      "question": "Is a new or changed package one the team trusts, and is it needed?",
+      "groups": ["build"],
+      "content": "\"[@\\w./-]+\"\\s*:\\s*\"[\\^~]?\\d"
+    }
+  ],
+  "fix_words": "^fix|\\bbug\\b|\\bregression\\b|\\brevert\\b|🐛",
+  "limits": {"small_logic_lines": 30, "behaviour_high_lines": 200, "history_days": 365, "history_max_files": 25},
+  "translation_source": "en",
+  "report_may_leave": true,
+  "confirmed": false
+}

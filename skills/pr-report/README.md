@@ -11,6 +11,10 @@ The report sorts every changed line into three groups: read closely, skim, and c
 asks a few questions with the answer already drafted and proven, and a fixed rule turns the answers into a verdict.
 It reads git history only and writes nothing to the code host.
 
+**In pictures, with a real example: [the guide](https://mkelk.github.io/skills/skills/pr-report/guide.html)**: why it helps when
+reviewing is the bottleneck, how to try it with `npx skills add mkelk/skills --skill pr-report`, and a finished
+report on a real Ghost change. It is one file that opens in any browser.
+
 ## Asking from the page
 
 With `"lavish": true` in the setup file, the report can also be opened in
@@ -28,8 +32,15 @@ usage counts off and publishing blocked, and needs Node 22 or newer.
 
 ## Install
 
-Copy or link this folder to `.claude/skills/pr-report` in a repository, or to `~/.claude/skills/pr-report`. It needs
+    npx skills add mkelk/skills --skill pr-report
+
+Or copy or link this folder to `.claude/skills/pr-report` in a repository, or to `~/.claude/skills/pr-report`. It needs
 Python 3.9 or newer and git.
+
+## Example
+
+`example/` holds a finished report on a Ghost pull request and the setup file it was made with (Ghost's license
+notice is beside them). Keep the guide true to this README when either changes.
 
 ## What to know
 

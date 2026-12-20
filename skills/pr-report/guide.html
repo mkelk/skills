@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pr-report, a guide</title>
+<meta name="description" content="pr-report turns a finished pull request into one page that says what to read closely, what to skim and what can probably go unread, so review stops being the bottleneck. Install it with npx skills and try it on a real Ghost change.">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fbfaf7; --fg: #1f1f22; --fg2: #4d4d55; --fg3: #75757d;
+  --panel: #f2f1ec; --panel2: #e7e5de; --line: #dcd9d1; --line2: #b6b2a8;
+  --accent: #1d5fb4; --accent-tint: #e4edf9; --ok: #2e7d4f; --ok-tint: #e2f1e7; --warn: #a15c00; --warn-tint: #fcf0dd; --stop: #b3261e; --stop-tint: #fbe6e3;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141416; --fg: #ececef; --fg2: #b7b7bf; --fg3: #8c8c95;
+    --panel: #1d1d21; --panel2: #29292f; --line: #34343b; --line2: #50505a;
+    --accent: #7ab0f5; --accent-tint: #172638; --ok: #63c48f; --ok-tint: #15301f; --warn: #f2a24c; --warn-tint: #35260f; --stop: #ff8f86; --stop-tint: #3b1a17;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 64px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--sans); }
+a { color: var(--accent); text-underline-offset: 2px; }
+code, kbd { font-family: var(--mono); font-size: 0.88em; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 0.05em 0.35em; }
+pre { font-family: var(--mono); font-size: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow-x: auto; margin: 10px 0; }
+pre code { background: none; border: 0; padding: 0; font-size: inherit; }
+.top { position: sticky; top: 0; z-index: 2; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.top nav { max-width: 920px; margin: 0 auto; padding: 10px 20px; display: flex; gap: 18px; overflow-x: auto; white-space: nowrap; font-size: 14px; }
+.top nav a { color: var(--fg2); text-decoration: none; }
+.top nav a:hover { color: var(--accent); }
+.top nav a.home { color: var(--fg); font-weight: 650; }
+main { max-width: 920px; margin: 0 auto; padding: 0 20px 64px; }
+section { padding-top: 28px; }
+h1 { font-size: 44px; line-height: 1.1; margin: 40px 0 12px; letter-spacing: -0.02em; }
+h2 { font-size: 26px; line-height: 1.25; margin: 36px 0 10px; letter-spacing: -0.01em; }
+h3 { font-size: 18px; margin: 26px 0 6px; }
+p, li, dd { max-width: 72ch; }
+.kicker { color: var(--accent); font-weight: 650; font-size: 14px; letter-spacing: 0.04em; text-transform: uppercase; margin: 0; }
+.lead { font-size: 20px; line-height: 1.5; color: var(--fg2); margin: 0 0 20px; }
+.muted { color: var(--fg2); }
+.small { font-size: 14px; }
+figure { margin: 22px 0; }
+figcaption { font-size: 14px; color: var(--fg2); margin-top: 8px; max-width: 72ch; }
+.fig { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; }
+.fig svg { display: block; width: 100%; min-width: 640px; height: auto; }
+svg text { font-family: var(--sans); font-size: 13px; fill: var(--fg); }
+svg .b { font-weight: 650; }
+svg .m { fill: var(--fg2); }
+svg .box { fill: var(--bg); stroke: var(--line2); stroke-width: 1.4; }
+svg .hot { fill: var(--accent-tint); stroke: var(--accent); stroke-width: 1.6; }
+svg .ar { fill: none; stroke: var(--fg3); stroke-width: 1.6; }
+svg .ah { fill: var(--fg3); }
+img.shot { display: block; width: 100%; height: auto; border: 1px solid var(--line2); border-radius: 10px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; margin: 16px 0; padding: 0; list-style: none; }
+.cards li { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.cards b { display: block; margin-bottom: 2px; }
+ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 14px 0; }
+ol.steps > li { counter-increment: s; position: relative; padding: 0 0 16px 46px; max-width: none; }
+ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: var(--bg); display: grid; place-items: center; font-weight: 700; font-size: 15px; }
+ol.steps > li > p { margin: 2px 0 6px; }
+.callout { border-left: 4px solid var(--accent); background: var(--panel); border-radius: 0 10px 10px 0; padding: 12px 16px; margin: 18px 0; }
+.callout p { margin: 4px 0; }
+.callout.warn { border-left-color: var(--warn); }
+details { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; margin: 14px 0; }
+details summary { cursor: pointer; font-weight: 600; }
+details[open] summary { margin-bottom: 6px; }
+table { border-collapse: collapse; width: 100%; margin: 14px 0; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+th { font-weight: 650; color: var(--fg2); font-size: 14px; border-bottom: 1.5px solid var(--line2); }
+.tablewrap { overflow-x: auto; }
+.pts { padding-left: 0; list-style: none; counter-reset: p; }
+.pts li { counter-increment: p; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 10px 48px; margin: 10px 0; position: relative; max-width: none; }
+.pts li::before { content: counter(p); position: absolute; left: 14px; top: 10px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-tint); border: 1px solid var(--accent); color: var(--accent); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+.pts b { display: block; }
+.go { color: var(--ok); font-weight: 600; }
+.no { color: var(--stop); font-weight: 600; }
+footer { border-top: 1px solid var(--line); margin-top: 48px; padding-top: 18px; color: var(--fg2); font-size: 14px; }
+@media print { .top { display: none; } .fig { overflow: visible; } details { break-inside: avoid; } }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <nav aria-label="Sections">
+    <a class="home" href="#top">pr-report</a>
+    <a href="#why">Why</a>
+    <a href="#try">Try it</a>
+    <a href="#demo">A real report</a>
+    <a href="#how">How it works</a>
+    <a href="#trust">Why trust it</a>
+    <a href="#rollout">Roll it out</a>
+    <a href="#limits">Limits</a>
+  </nav>
+</header>
+
+<main id="top">
+
+<p class="kicker" style="margin-top:48px">A guide</p>
+<h1 style="margin-top:6px">pr-report</h1>
+<p class="lead">One page on a finished pull request: what to read closely, what to skim, and what can probably go unread, with a few questions only a person can answer. Made for teams where reviewing has become the bottleneck.</p>
+
+<p>Start with the finished report on a real change from the open-source project Ghost: <a href="example/ghost-34092-report.html"><b>open the Ghost report</b></a>. It is one file; answer the points and watch the verdict move. The rest of this page explains how it was made and how to make one on your own code.</p>
+
+<div class="callout">
+  <p><b>The shortest way to try it</b></p>
+<pre><code>npx skills add mkelk/skills --skill pr-report</code></pre>
+  <p>Then, inside a repository, ask your agent: <code>/pr-report setup</code>. Details in <a href="#try">Try it</a>.</p>
+</div>
+
+<section id="why">
+<h2>Why: attention is the scarce part</h2>
+<p>In a large codebase, a pull request that touches payments, sign-in or personal data needs a careful reader. A pull request that renames a label does not. Most review systems treat them the same: a list of files and a green or red check. The reviewer decides alone, with no map, where their limited attention should go. As changes get bigger and more of them are written with the help of agents, that decision becomes the bottleneck.</p>
+<p>pr-report does not replace the reviewer. It spends the reviewer's attention where it matters, and it shows its work so the reviewer can check it.</p>
+
+<figure aria-label="A change of 1,314 lines sorted into 170 lines to read closely, 963 to skim and 181 that can probably be approved unread">
+  <div class="fig">
+  <svg viewBox="0 0 750 150" role="img">
+    <title>The Ghost change: 170 lines to read closely, 963 to skim, 181 that can probably be approved unread</title>
+    <text class="b" x="0" y="20" style="font-size:14px">One real change, 1,314 changed lines in 83 files</text>
+    <rect x="0" y="34" width="96" height="30" rx="4" fill="var(--accent)"/>
+    <rect x="99" y="34" width="544" height="30" rx="4" fill="var(--accent)" opacity="0.45"/>
+    <rect x="646" y="34" width="104" height="30" rx="4" fill="var(--line2)"/>
+    <text class="b" x="0" y="96" style="font-size:22px">170</text><text class="m" x="0" y="116">read closely</text><text class="m" x="0" y="134">in the points below</text>
+    <text class="b" x="250" y="96" style="font-size:22px">963</text><text class="m" x="250" y="116">skim</text><text class="m" x="250" y="134">each part says why skimming is enough</text>
+    <text class="b" x="560" y="96" style="font-size:22px">181</text><text class="m" x="560" y="116">can probably go unread</text><text class="m" x="560" y="134">mostly translations</text>
+  </svg></div>
+  <figcaption>From the Ghost report below. The numbers are measured by scripts from git history, not guessed.</figcaption>
+</figure>
+
+<ul class="cards">
+  <li><b>Aimed attention</b>Every changed line lands in one of three piles, and the close pile comes with questions and proof.</li>
+  <li><b>A verdict from a fixed rule</b>The page shows <i>Not known yet</i>, <i>Do not approve yet</i> or <i>You can approve</i>. Claude never sets it; your answers do.</li>
+  <li><b>Reads history only</b>It needs git and Python. It sends nothing and writes nothing to GitHub or GitLab.</li>
+  <li><b>One setup per repository</b>A short talk records what hurts most in <em>your</em> code, so the report fits a payments platform and a design system differently.</li>
+</ul>
+</section>
+
+<section id="try">
+<h2>Try it</h2>
+<p>You need <b>git</b>, <b>Python 3.9 or newer</b>, <b>Node</b> (only for <code>npx</code>), and an agent that runs skills, such as Claude Code. No Python packages are needed.</p>
+
+<ol class="steps">
+  <li>
+    <p><b>Install the skill</b> into a project (or add <code>-g</code> for all your projects).</p>
+<pre><code>npx skills add mkelk/skills --skill pr-report</code></pre>
+    <p class="small muted">The <a href="https://skills.sh">skills</a> CLI asks which agent to link and copies the skill into that agent's skills folder, <code>.claude/skills/pr-report</code> for Claude Code. Add <code>-a claude-code -y</code> to skip the questions. <code>npx skills add mkelk/skills --list</code> shows everything the repository offers.</p>
+  </li>
+  <li>
+    <p><b>Option A, the fastest look: the Ghost demo.</b> Fetch Ghost without file contents (8 seconds in our test) and keep its setup file from the skill's own <code>example</code> folder.</p>
+<pre><code>git clone --filter=blob:none --no-checkout https://github.com/TryGhost/Ghost.git
+cd Ghost</code></pre>
+    <p>Start your agent in that folder and ask:</p>
+<pre><code>/pr-report 34092 --config ~/path/to/.claude/skills/pr-report/example/ghost.config.json</code></pre>
+    <p>Ghost merged this change straight onto its main line, so the skill finds it by number. If the copy lacks the commits, the first script prints the one <code>git fetch</code> command to run; the agent runs it and carries on. The measuring step took about five minutes on a file-less clone, because git fetches each file on demand. A full clone is faster to measure.</p>
+  </li>
+  <li>
+    <p><b>Option B, your own code.</b> In your repository, ask for the setup talk. It looks first and asks only what the code cannot show.</p>
+<pre><code>/pr-report setup</code></pre>
+    <p>Then take a pull request that has already merged, so you know the outcome:</p>
+<pre><code>/pr-report 128</code></pre>
+    <p>A number is found by GitHub's or GitLab's merge messages. A branch or commit works too, and <code>--base</code> and <code>--head</code> take two commits when history cannot tell where a change began.</p>
+  </li>
+  <li>
+    <p><b>Open the page.</b> The agent gives the path of an HTML file (by default under <code>~/pr-reports/&lt;repository&gt;/&lt;change&gt;/</code>). Open it in a browser and settle the points. It works offline and sends nothing.</p>
+  </li>
+</ol>
+
+<div class="callout warn">
+  <p><b>Not yet measured:</b> how long the agent's own reading takes on a change of this size. In the demo, the scripts took about five minutes (file-less clone) and a second reader finished in under a minute. Try one change and time it yourself before planning a rollout.</p>
+</div>
+</section>
+
+<section id="demo">
+<h2>A real report: Ghost pull request 34092</h2>
+<p><a href="https://ghost.org">Ghost</a> is a well-known open-source publishing and membership platform. In December 2026 it merged <b>pull request #34092</b>: when a member changes plan and their bank asks them to confirm the payment (3D Secure), the change now waits for it. Before, the change went through unpaid and Stripe later cancelled the subscription.</p>
+<p>The change is real but not controversial, and it touches the code that decides what members pay. That makes it a good test of whether the report finds something worth a reviewer's time. It is <b>1,314 changed lines in 83 files</b>, of which 64 files are translations.</p>
+
+<figure>
+  <a href="example/ghost-34092-report.html"><img class="shot" src="guide/report-top.jpg" alt="First screen of the Ghost report. The verdict reads Not known yet, with 9 points to settle, and point 1 is open: a member who ends a trial by changing plan pays the first full period with their old discount." width="1100" height="900"></a>
+  <figcaption><b>The first screen.</b> The verdict starts as <i>Not known yet</i>. The nine numbered points are the ones only a person can settle. Each has Claude's finding, links to the exact lines, and answers to choose from.</figcaption>
+</figure>
+
+<h3>What the report found</h3>
+<p>It lists no likely faults. It raises seven questions where a person with product knowledge has to decide, and it settles two more with proof. These are the kind of findings that reward a careful reviewer:</p>
+<ol class="pts">
+  <li><b>A trial member's first full period keeps the old discount.</b>The order of three calls to Stripe changed. The trial now ends in the same update as the price, so the first full bill is charged before the discount is removed.</li>
+  <li><b>Bank-debit members may be told the change failed.</b>Stripe holds a change only for certain payment methods (we read Stripe's page on held changes), and Ghost's beta setting allows others. Portal treats every payment that does not ask for the bank's check as failed.</li>
+  <li><b>A marker left in Stripe can outlive a failed notice.</b>If Ghost fails the first notice, a later retention offer can be removed by the stale marker, and a removal that keeps failing keeps the paid plan from being saved.</li>
+  <li><b>New tier answers are saved even if the change is never paid.</b>Those answers are members' personal data, such as a shipping address, and are also sent on to webhooks.</li>
+  <li><b>After a declined card, a new card alone may not make the change.</b>The message does not say whether to choose the plan again.</li>
+  <li><b>An older Portal would say the change worked without asking for the bank's check.</b>Portal is loaded from a public file server by version, and its version did not change.</li>
+  <li><b>Portal can show success beside the old plan.</b>The new plan arrives through Stripe's notice, and Portal checks ten times, a second apart.</li>
+</ol>
+<p>None of these says Ghost got something wrong. Each names a case and asks whoever owns it to decide, which is what a reviewer with the business context does best.</p>
+
+<figure>
+  <img class="shot" src="guide/report-answered.jpg" alt="The same report after example answers, seven accepted and two left open. The verdict reads Not known yet, 2 points still open, and says nothing has stopped the approval so far." width="1100" height="900">
+  <figcaption><b>After answers.</b> Here seven points are accepted and two are left open. The verdict stays <i>Not known yet</i> until every point is answered. When all are accepted it reads <i>You can approve</i>; one answer that says "must fix" turns it to <i>Do not approve yet</i>. These example answers are invented, to show the page moving.</figcaption>
+</figure>
+
+<figure>
+  <img class="shot" src="guide/report-map.jpg" alt="Map of the change in six parts: Portal, Members API, Stripe calls, Stripe notices, Translations and Tests, with point numbers on the parts, arrows between them and a bar of 170 close, 963 skim and 181 unread lines." width="1100" height="640">
+  <figcaption><b>The map.</b> Boxes are parts of the change, blue numbers are the points, and arrows are one part calling another. Under it, every part says why its skimmed lines need no more than a skim.</figcaption>
+</figure>
+
+<figure>
+  <img class="shot" src="guide/report-risk.jpg" alt="Risk drawing with eight directions. Payments, members' personal data and behaviour are high; reach, undo and proof are medium; sign-in and newness are low." width="1100" height="729">
+  <figcaption><b>Where the risk is.</b> Eight directions, each low, medium or high with its measurement beside it. The first three come from your setup file: here payments, sign-in and members' personal data.</figcaption>
+</figure>
+
+<h3>A tiny change gets the opposite answer</h3>
+<p>Ghost's pull request #33451 fixes a button in one admin screen: 10 changed lines in one file. With the setup file as it stands, the report says <b class="no">no, a person must read it</b>, because nobody has confirmed the setup yet. With a copy of the setup marked as confirmed it says <b class="go">yes, it may be approved unread</b>: 10 lines of logic, and no money, access, people, database or settings file. That is the point of the sorting: the same tool that asks for a careful read of the first change lets the second one through.</p>
+
+<details>
+<summary>How sure are the demo's findings?</summary>
+<ul>
+  <li>Two readers went through the change independently, without seeing each other's list, and the page says which points both raised.</li>
+  <li>For the Stripe points we read Stripe's page on held subscription changes. No code was run and nothing was tried against Stripe.</li>
+  <li>The report is made from code history alone. It did not see the pull request's discussion, the pipeline or the screens running.</li>
+  <li>The report quotes short pieces of Ghost's code. Ghost is MIT licensed; its notice is in <a href="example/GHOST-LICENSE.txt"><code>example/GHOST-LICENSE.txt</code></a>.</li>
+</ul>
+</details>
+</section>
+
+<section id="how">
+<h2>How it works</h2>
+<figure aria-label="Five steps: measure, two independent readings, a check that refuses what does not hold, the page, and you">
+  <div class="fig">
+  <svg viewBox="0 0 750 150" role="img">
+    <title>Scripts measure the change. Claude and an independent second reader each list what could be wrong. A check refuses anything that does not hold. A page is made. The person answers the points.</title>
+    <defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ah" d="M0 0 L10 5 L0 10 z"/></marker></defs>
+    <rect class="box" x="0" y="30" width="132" height="90" rx="9"/>
+    <text class="b" x="12" y="54">1. Measure</text><text class="m" x="12" y="76" style="font-size:12px">Scripts count lines,</text><text class="m" x="12" y="92" style="font-size:12px">sort files, find</text><text class="m" x="12" y="108" style="font-size:12px">sensitive code</text>
+    <rect class="box" x="154" y="30" width="132" height="90" rx="9"/>
+    <text class="b" x="166" y="54">2. Two readers</text><text class="m" x="166" y="76" style="font-size:12px">Claude and a fresh</text><text class="m" x="166" y="92" style="font-size:12px">agent read on their</text><text class="m" x="166" y="108" style="font-size:12px">own</text>
+    <rect class="box" x="308" y="30" width="132" height="90" rx="9"/>
+    <text class="b" x="320" y="54">3. Check</text><text class="m" x="320" y="76" style="font-size:12px">Refuses a claim with</text><text class="m" x="320" y="92" style="font-size:12px">no real line behind it</text>
+    <rect class="box" x="462" y="30" width="132" height="90" rx="9"/>
+    <text class="b" x="474" y="54">4. Page</text><text class="m" x="474" y="76" style="font-size:12px">One HTML file, with</text><text class="m" x="474" y="92" style="font-size:12px">the fixed verdict</text><text class="m" x="474" y="108" style="font-size:12px">rule inside</text>
+    <rect class="hot" x="616" y="30" width="134" height="90" rx="9"/>
+    <text class="b" x="628" y="54">5. You</text><text class="m" x="628" y="76" style="font-size:12px">Settle the points</text><text class="m" x="628" y="92" style="font-size:12px">that only a person</text><text class="m" x="628" y="108" style="font-size:12px">can decide</text>
+    <path class="ar" d="M133 75H152" marker-end="url(#a1)"/><path class="ar" d="M287 75H306" marker-end="url(#a1)"/><path class="ar" d="M441 75H460" marker-end="url(#a1)"/><path class="ar" d="M595 75H614" marker-end="url(#a1)"/>
+  </svg></div>
+  <figcaption>Steps 1, 3 and 4 are scripts. Step 2 is the agent; step 5 is you.</figcaption>
+</figure>
+<p>The agent only does the part that needs judgement: following a user through the changed code and writing each point. Everything else is a script, so a bad reading is refused instead of shown. The skill's <a href="SKILL.md"><code>SKILL.md</code></a> has the exact steps, and <a href="references/reading.md"><code>references/reading.md</code></a> has the two readings.</p>
+</section>
+
+<section id="trust">
+<h2>Why a reviewer can trust it</h2>
+<table>
+<thead><tr><th>Worry</th><th>What the skill does about it</th></tr></thead>
+<tbody>
+<tr><td>The AI makes up a finding</td><td>Every statement links to a real line, and the check refuses the page when a link points at nothing. A statement it could not back shows as "not checked".</td></tr>
+<tr><td>One reader misses something</td><td>A second agent reads the same change without seeing the first list. The page marks which points both raised.</td></tr>
+<tr><td>The AI decides the verdict</td><td>It cannot. A fixed rule in the page turns your answers into the verdict. Claude cannot move a line to less reading than the rules give it.</td></tr>
+<tr><td>"Fine to approve unread" is wrong for my code</td><td>It is never said until a person has confirmed the setup on sample changes. Files no rule places are listed and never counted as unread.</td></tr>
+<tr><td>A pull request loosens the rules that judge it</td><td>A shared setup file is read as it was <em>before</em> the change. A change to the setup file is always a point of its own.</td></tr>
+<tr><td>It leaks code</td><td>It reads git history only and sends nothing. The page contains code excerpts, so the setup says whether a report may leave the computer; by default it may not.</td></tr>
+<tr><td>It asks me to trust a black box</td><td>The report starts with "Not seen": no tests were run, and discussion, approvals and pipeline results were not read.</td></tr>
+</tbody></table>
+</section>
+
+<section id="rollout">
+<h2>Roll it out in a large codebase</h2>
+<p>The setup file is where your organisation's knowledge goes: what is expensive when wrong, what may be skipped, what to ask. That is why it is one file per repository, written in a short conversation, and why there is no report without it.</p>
+
+<ol class="steps">
+  <li><p><b>Pick one repository and one person.</b> Choose a repository where review is slow and a few areas, such as payments, access or personal data, clearly matter more than the rest.</p></li>
+  <li><p><b>Run the setup talk.</b> <code>/pr-report setup</code> first scans the repository and then asks up to seven short questions, each with a proposal: what hurts most if it goes wrong, which kinds of users see different things, what may be skipped, whether small changes elsewhere may be called fine unread, whether the setup is yours or the team's, whether a report may be shown to others, and whether to ask Claude on the page.</p></li>
+  <li><p><b>Confirm it on sample changes.</b> The talk sorts three finished changes and shows you the sorting. You correct what looks wrong. Only then is the setup marked confirmed.</p></li>
+  <li><p><b>Test it on ten merged changes.</b> Run reports on changes that merged months ago and compare with what later had to be fixed. This is the cheapest honest check of whether the points land where the problems were. Fix the setup, not the report.</p></li>
+  <li><p><b>Share the setup.</b> Commit it as <code>.pr-report/config.json</code> so every reviewer gets the same sorting, or keep a private one outside the repository. Several repositories each get their own file; the agent never invents one.</p></li>
+  <li><p><b>Put it in the review flow.</b> Reviewers open the report first, settle the points, and read the close pile. Authors can run it before asking for review, so the points are answered in the pull request.</p></li>
+</ol>
+
+<details>
+<summary>What a setup file looks like</summary>
+<p>It is data only: no code and no personal names. The Ghost example, <a href="example/ghost.config.json"><code>example/ghost.config.json</code></a>, names three sensitive areas for a membership business. Most companies swap them for their own:</p>
+<pre><code>"sensitive": [
+  { "id": "money",  "name": "payments and paid subscriptions", "measure": "lines",  "high_from": 30, ... },
+  { "id": "access", "name": "sign-in and who may read what",   "measure": "checks", ... },
+  { "id": "people", "name": "members' personal data",          "measure": "lines",  "high_from": 40, ... }
+],
+"user_types": ["Visitor", "Free member", "Paying member", "Staff user"],
+"checklist": [ ... ten questions such as "What a member pays" ... ],
+"report_may_leave": true,
+"confirmed": false</code></pre>
+<p>The full list of fields is in <a href="references/setup-file.md"><code>references/setup-file.md</code></a>. <code>python3 scripts/setupfile.py check &lt;file&gt;</code> tells you whether a file is usable.</p>
+</details>
+
+<details>
+<summary>Ask Claude from the report page (optional)</summary>
+<p>With <code>"lavish": true</code> in the setup, you can mark a place on the open report and ask Claude about it, and the page updates with your answers kept. It uses a pinned version of the free <a href="https://github.com/kunchenguid/lavish-axi">Lavish</a> program on your own computer, with usage counts off and publishing blocked, and needs Node 22 or newer. It is off unless the setup switches it on.</p>
+</details>
+</section>
+
+<section id="limits">
+<h2>What it does not do</h2>
+<ul>
+  <li>It does not run the change or its tests, and it does not read the pull request's discussion, approvals or pipeline results. A person still decides.</li>
+  <li>Function names are recognised for TypeScript and C# only. Other languages work, counted by file, and the page says so.</li>
+  <li>Finding a change by number works for GitHub and GitLab merge messages. Other hosts need <code>--base</code> and <code>--head</code>.</li>
+  <li>It has not been measured here how much review time it saves. Measure it on your own ten changes before you promise a number.</li>
+  <li>A report holds code excerpts. Treat it like the code.</li>
+</ul>
+</section>
+
+<footer>
+  <p><a href="README.md">The skill's README</a> · <a href="SKILL.md">SKILL.md</a> · <a href="example/ghost-34092-report.html">The Ghost report</a> · <a href="example/ghost.config.json">The Ghost setup file</a></p>
+  <p>The Ghost example quotes code from <a href="https://github.com/TryGhost/Ghost">TryGhost/Ghost</a>, Copyright (c) 2013-2026 Ghost Foundation, MIT license; the notice is in <a href="example/GHOST-LICENSE.txt">example/GHOST-LICENSE.txt</a>. This guide and the example report are not made or endorsed by the Ghost project.</p>
+</footer>
+
+</main>
+</body>
+</html>
