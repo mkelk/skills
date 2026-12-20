@@ -21,7 +21,12 @@ class Host:
         return None
 
     def merged(self, repo, number, main):
-        """(commit before the change, commit after it) of a merged change, or None."""
+        """(commit before the change, commit after it) of a change whose number the host itself wrote into the
+        history, or None. A number that a person or an app may have typed is not enough: it can be an issue's."""
+        return None
+
+    def titled(self, repo, number, main):
+        """A commit of the main branch whose title ends with the number, whatever the number names, or None."""
         return None
 
     def link(self, sha, path, start=None, end=None):
@@ -74,14 +79,14 @@ class GitHub(Host):
     def merged(self, repo, n, main):
         found = git(repo, "log", main, "--merges", "--extended-regexp",
                     "--grep=^Merge pull request #%d " % n, "--format=%H").split()
-        if not found:
-            # A squash merge is one commit on the main branch whose title ends with the number.
-            for row in git(repo, "log", "--first-parent", "--format=%H%x09%s", main).split("\n"):
-                sha, _, subject = row.partition("\t")
-                if subject.endswith("(#%d)" % n):
-                    found = [sha]
-                    break
         return (git(repo, "rev-parse", found[0] + "^1").strip(), found[0]) if found else None
+
+    def titled(self, repo, n, main):
+        for row in git(repo, "log", "--first-parent", "--format=%H%x09%s", main).split("\n"):
+            sha, _, subject = row.partition("\t")
+            if subject.endswith("(#%d)" % n):
+                return sha
+        return None
 
     def link(self, sha, path, start=None, end=None):
         url = "%s/blob/%s/%s" % (self.web, sha, urllib.parse.quote(path))

@@ -52,20 +52,64 @@ class Finding(unittest.TestCase):
     def test_a_finished_github_pull_request_is_found_by_number(self):
         # Intent: "/pr-report 7" finds a merged pull request, whether it was merged with a merge commit or squashed,
         # and counts that change alone, not what reached the main branch since.
+        # Defect: a hosted app can write any title, and a title without the number was never found.
         github = hosts.host(rules(host="github", web_url="https://github.com/demo/shop"))
+        menu = "".join("loaf %d\n" % i for i in range(1, 9))
         repo = Repo(self)
-        repo.commit("base", {"Bakery/menu.py": "a\n"})
-        repo.git("checkout", "-q", "-b", "side")
-        repo.commit("work", {"Bakery/menu.py": "a\nmerged\n"})
-        repo.git("checkout", "-q", "master")
-        repo.git("merge", "-q", "--no-ff", "-m", "Merge pull request #7 from demo/side", "side")
-        repo.commit("Add a second text (#8)", {"Bakery/hours.py": "squashed\nlines\n"})
+        repo.commit("base", {"Bakery/menu.py": menu})
+
+        def side(number, files):
+            repo.git("checkout", "-q", "-b", "side-%d" % number)
+            repo.commit("work", files)
+            repo.git("update-ref", "refs/pull/%d/head" % number, "HEAD")
+            repo.git("checkout", "-q", "master")
+
+        side(8, {"Bakery/menu.py": menu.replace("loaf 5\n", "bun\n"), "Bakery/hours.py": "late\n"})
+        side(7, {"Bakery/till.py": "merged\n"})
+        repo.git("update-ref", "-d", "refs/pull/7/head")
+        repo.git("merge", "-q", "--no-ff", "-m", "Merge pull request #7 from demo/side", "side-7")
+        expected = {7: (head(repo), [("Bakery/till.py", 1, 0)])}
+        # The main branch moves on close to the lines of number 8, and that change is named by no one.
+        repo.commit("Rename a loaf", {"Bakery/menu.py": menu.replace("loaf 3\n", "roll\n")})
+        repo.git("merge", "-q", "--squash", "side-8")
+        repo.git("commit", "-q", "-m", "Open later on Fridays")
+        expected[8] = (head(repo), [("Bakery/hours.py", 1, 0), ("Bakery/menu.py", 1, 1)])
+        side(9, {"Bakery/oven.py": "hot\n"})
+        repo.git("merge", "-q", "--no-ff", "-m", "Warm the oven first", "side-9")
+        expected[9] = (head(repo), [("Bakery/oven.py", 1, 0)])
         repo.commit("later work", {"Bakery/later.py": "x\n"})
-        for number, expected in ((7, [("Bakery/menu.py", 1)]), (8, [("Bakery/hours.py", 2)])):
+        for number, (commit, files) in expected.items():
             with self.subTest(number):
-                _, base, head, merge, _ = facts.resolve(repo.path, github, "#%d" % number)
-                self.assertEqual([(f["path"], f["added_n"]) for f in facts.changed_files(repo.path, base, head)], expected)
-                self.assertEqual(merge, head)
+                _, before, after, merge, _ = facts.resolve(repo.path, github, "#%d" % number)
+                self.assertEqual((after, merge), (commit, commit))
+                self.assertEqual([(f["path"], f["added_n"], f["removed_n"])
+                                  for f in facts.changed_files(repo.path, before, after)], files)
+
+    def test_an_issues_number_is_not_reported_as_a_pull_request(self):
+        # Defect: a title ending with the number of the issue it answers was reported as that pull request.
+        github = hosts.host(rules(host="github"))
+        repo = change(self, {"Bakery/menu.py": "a\n"}, {"Bakery/menu.py": "b\n"})
+        repo.git("checkout", "-q", "master")
+        repo.commit("Print the oven timer on the ticket (#57)", {"Bakery/ticket.py": "timer\n"})
+        # The same title on a commit GitHub itself wrote, as a hosted app can ask it to.
+        repo.git("commit", "-q", "--amend", "--no-edit", GIT_COMMITTER_EMAIL="noreply@github.com")
+        with self.assertRaises(SystemExit) as stopped:
+            facts.resolve(repo.path, github, "57")
+        self.assertIn("git fetch origin +pull/57/head:pr-57", str(stopped.exception))
+        self.assertIn("give %s instead" % head(repo)[:10], str(stopped.exception))
+
+    def test_a_pull_request_merged_since_it_was_fetched_is_pointed_out(self):
+        # Intent: the report is about the version that was merged, not an older one that this copy still holds.
+        repo = change(self, {"Bakery/menu.py": "a\n"}, {"Bakery/menu.py": "b\n"})
+        repo.git("update-ref", "refs/heads/pr-8", "HEAD")
+        repo.git("checkout", "-q", "master")
+        repo.commit("Rename the loaf (#8)", {"Bakery/menu.py": "c\n"})
+        private = os.path.join(folder(self), "config.json")
+        with open(private, "w", encoding="utf-8") as f:
+            f.write(text(host="github"))
+        said = run("8", "--repo", repo.path, "--config", private, "--out", os.path.join(folder(self), "work")).stdout
+        self.assertIn(head(repo)[:10], said)
+        self.assertIn("git fetch origin +pull/8/head:pr-8", said)
 
     def test_the_printed_fetch_brings_in_a_change_that_was_force_pushed(self):
         # Intent: the person fetches again before each report, also after the author rewrote the branch.
@@ -96,6 +140,14 @@ class Finding(unittest.TestCase):
         # Pushed by a person, the same kind of title ends with the issue it answers.
         repo.commit("Print the oven timer on the ticket (#57)", {"Bakery/ticket.py": "timer\n"})
         self.assertEqual(facts.collect(repo.path, head(repo), github)["change"]["issues"], [57])
+        # So does a title that a hosted app gave pull request 60, whatever number the person typed.
+        repo.git("checkout", "-q", "-b", "side")
+        repo.commit("work", {"Bakery/oven.py": "hot\n"})
+        repo.git("update-ref", "refs/pull/60/head", "HEAD")
+        repo.git("checkout", "-q", "master")
+        repo.git("merge", "-q", "--squash", "side")
+        repo.git("commit", "-q", "-m", "Warm the oven first (#58)", GIT_COMMITTER_EMAIL="noreply@github.com")
+        self.assertEqual(facts.collect(repo.path, "60", github)["change"]["issues"], [58])
 
     def test_a_number_that_cannot_be_found_says_what_to_give_instead(self):
         # Intent: when history cannot tell where a change began, the person is asked for both commits.
@@ -192,6 +244,13 @@ class NotUnread(unittest.TestCase):
         html = self.build(rules(confirmed=False), ["Bakery/menu.py"])
         self.assertNotIn("The whole change can probably be approved unread", html)
         self.assertIn("Not called fine to approve unread: no person has confirmed", html)
+
+    def test_a_person_who_answers_never_always_gets_something_to_read(self):
+        # Intent: "never" in the setup talk holds for every change, one that a rule proves harmless included.
+        self.assertIn("The whole change can probably be approved unread", self.build(rules(), ["notes.md"]))
+        html = self.build(rules(limits={"small_logic_lines": 0}), ["notes.md"])
+        self.assertNotIn("The whole change can probably be approved unread", html)
+        self.assertIn("Not called fine to approve unread: this repository", html)
 
     def test_a_file_no_path_group_places_is_listed_and_not_fine_unread(self):
         # Intent: a kind of file the setup never thought of is shown to the person, not passed as harmless.
