@@ -77,15 +77,37 @@ def fits(found, folder):
             and found.get("hosts") == ["127.0.0.1"] and found.get("requested_hosts") == ["127.0.0.1"])
 
 
+def note(env):
+    """What this launcher noted of the server it last started: its folder, then its process once verified."""
+    try:
+        with open(os.path.join(os.path.realpath(env["LAVISH_AXI_STATE_DIR"]), "server-folder"), encoding="utf-8") as f:
+            return f.read().split()
+    except OSError:
+        return []
+
+
+def write_note(root, *words):
+    with open(os.path.join(root, "server-folder"), "w", encoding="utf-8") as f:
+        f.write(" ".join(words))
+
+
 def noted(env):
     """The environment with the folder of the server this launcher last started, if it has started one. Lavish
     takes a server for its own by that folder."""
-    root = os.path.realpath(env["LAVISH_AXI_STATE_DIR"])
-    try:
-        with open(os.path.join(root, "server-folder"), encoding="utf-8") as f:
-            return dict(env, LAVISH_AXI_STATE_DIR=os.path.join(root, os.path.basename(f.read())))
-    except OSError:
+    words = note(env)
+    if not words:
         return env
+    root = os.path.realpath(env["LAVISH_AXI_STATE_DIR"])
+    return dict(env, LAVISH_AXI_STATE_DIR=os.path.join(root, os.path.basename(words[0])))
+
+
+def ours(env, found):
+    """The environment that reaches the running server if it is the very process this launcher verified, else
+    None. A folder name alone does not say that: another process can be started with it."""
+    mine, words = noted(env), note(env)
+    if found and words[1:] == [found.get("process_id")] and fits(found, mine["LAVISH_AXI_STATE_DIR"]):
+        return mine
+    return None
 
 
 def server(env):
@@ -100,8 +122,9 @@ def server(env):
         served = os.path.realpath(str(found.get("state_dir")))
         if served != root and os.path.dirname(served) != root:
             raise SystemExit("Lavish was not started: something else is serving on %s." % site(env))
-        if served != root and fits(found, last["LAVISH_AXI_STATE_DIR"]):
-            return last
+        mine = ours(env, found)
+        if mine:
+            return mine
         LOCAL.open(urllib.request.Request(site(env) + "/shutdown", data=b"{}",
                                           headers={"Content-Type": "application/json"}), timeout=5).close()
         wait_for(env, False, 10)
@@ -112,14 +135,15 @@ def server(env):
         os.rename(last["LAVISH_AXI_STATE_DIR"], folder)
     else:
         os.makedirs(folder)
-    with open(os.path.join(root, "server-folder"), "w", encoding="utf-8") as f:
-        f.write(os.path.basename(folder))
+    write_note(root, os.path.basename(folder))
     mine = dict(env, LAVISH_AXI_STATE_DIR=folder)
     subprocess.Popen(line, env=mine, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
     # The first start may have to fetch Lavish.
-    if not fits(wait_for(env, True, 120), folder):
+    found = wait_for(env, True, 120)
+    if not fits(found, folder):
         raise SystemExit("Lavish was not started: the server on %s is not the one this skill started." % site(env))
+    write_note(root, os.path.basename(folder), str(found.get("process_id")))
     return mine
 
 
@@ -154,10 +178,6 @@ def passed_on(text):
     return "\n".join(out)
 
 
-def reopen_note(copy):
-    return os.path.join(os.path.dirname(os.path.dirname(copy)), "ask-ended-without-page")
-
-
 def post(env, path, body):
     with LOCAL.open(urllib.request.Request(site(env) + path, data=json.dumps(body).encode(),
                                            headers={"Content-Type": "application/json"}), timeout=10) as r:
@@ -167,9 +187,8 @@ def post(env, path, body):
 def end(copy, env):
     """Ends a report's session on the server this launcher runs, also after page.py removed the page. It starts
     nothing: with no such server running, no page is open."""
-    mine = noted(env)
-    found = health(env)
-    if not (found and mine is not env and fits(found, mine["LAVISH_AXI_STATE_DIR"])):
+    mine = ours(env, health(env))
+    if not mine:
         return "Lavish is not running for this report, so there is no session to end."
     real = os.path.realpath(copy)
     if os.path.isfile(real):
@@ -181,8 +200,6 @@ def end(copy, env):
     if not session or session.get("status") == "ended":
         return "There is no open session for this report."
     # Ended by key, Lavish counts it as ended by the person and will not open it again unasked.
-    with open(reopen_note(copy), "w", encoding="utf-8"):
-        pass
     return post(env, "/api/%s/end" % key, {})
 
 
@@ -213,15 +230,12 @@ def main(argv=None):
                 raise SystemExit("Lavish was not started: there is no page to ask from in %s. The setup file must "
                                  "say \"lavish\": true, and page.py must have run since." % a.work)
             if a.command == "open":
-                ours = os.path.isfile(reopen_note(copy))
-                args = [copy] + ["--reopen"] * (a.reopen or ours) + ["--no-open"] * a.no_open
+                args = [copy] + ["--reopen"] * a.reopen + ["--no-open"] * a.no_open
             elif a.command == "wait":
                 args = ["poll", copy] + (["--agent-reply", a.say] if a.say else [])
             else:
                 args = ["reply", copy, "--agent-reply", a.answer]
             r = lavish(args, server(env))
-            if a.command == "open" and not r.returncode and os.path.isfile(reopen_note(copy)):
-                os.remove(reopen_note(copy))
     if r.stdout:
         print(passed_on(r.stdout))
     if r.stderr:

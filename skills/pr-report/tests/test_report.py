@@ -694,6 +694,23 @@ class Answers(unittest.TestCase):
         self.assertEqual(self.reopen(held, "seen.push(points[0].querySelector('.state').textContent)", moved),
                          ["This point changed since you answered. Decide again."])
 
+    def test_an_answer_opens_again_when_the_cited_line_is_rewritten_in_place(self):
+        # Intent: changed proof is a changed finding, at the same place too; other edits leave the answer.
+        self.repo = change(self, {RECIPE: "rye\n", NOTE: "Ovens.\n"}, {RECIPE: "spelt\n"})
+        first = plain(places=judgement()["places"])
+        first["places"][0].update(ranges=[{"path": RECIPE, "start": 1, "end": 1}], proof=[{"path": NOTE, "line": 1}])
+        settled = plain(places=[dict(first["places"][0], kind="settled")])
+        point = "seen.push(points[0].querySelector('.state').textContent)"
+        doubted = "seen.push(document.querySelector('.st .state').textContent)"
+        held = self.open("answer(0,'green');" + self.KEEP, first, ask=True)[0]
+        doubt = self.open("document.querySelector('.st input').click();" + self.KEEP, settled, ask=True)[0]
+        self.repo.commit("other line", {NOTE: "Ovens.\nBake at seven.\n"})
+        self.assertEqual(self.reopen(held, point, first), ["Settled. You can change your answer at any time."])
+        self.assertEqual(self.reopen(doubt, doubted, settled), [""])
+        self.repo.commit("cited line", {NOTE: "Ovens are full.\nBake at seven.\n"})
+        self.assertEqual(self.reopen(held, point, first), ["This point changed since you answered. Decide again."])
+        self.assertEqual(self.reopen(doubt, doubted, settled), ["You doubted this before the lines changed."])
+
     def test_the_ordinary_report_keeps_one_answer_under_a_renamed_point(self):
         # Intent: the report that is not asked from works as before: answering a renamed point again settles it.
         renamed = judgement()
@@ -709,12 +726,14 @@ class Answers(unittest.TestCase):
                    for i in range(130)}
         self.assertGreater(len(json.dumps(history, separators=(",", ":"))), 80000)
         held = self.open("answer(0,'green');" + self.KEEP, ask=True, stored=history)[0]
-        dealt = ("[].slice.call(document.querySelectorAll('[data-drop]')).filter(function(b){"
+        dealt = ("seen.push(/answers that hold the approval back are missing here/.test("
+                 "document.getElementById('sub').textContent));"
+                 "[].slice.call(document.querySelectorAll('[data-drop]')).filter(function(b){"
                  "return b.dataset.drop!=='not kept'}).forEach(function(b){"
                  "var d=document.querySelector('[data-drop=\\''+b.dataset.drop+'\\']');if(d)d.click()});"
                  "points.forEach(function(p,i){if(!p.querySelector('[data-effect=green]').checked)answer(i,'green')});"
                  "word();var left=document.querySelector('[data-drop=\\'not kept\\']');if(left)left.click();word()")
-        self.assertEqual(self.reopen(held, dealt, judgement()), ["Not known yet", "You can approve"])
+        self.assertEqual(self.reopen(held, dealt, judgement()), ["true", "Not known yet", "You can approve"])
 
     def test_a_flagged_question_opens_again_when_its_proof_changes(self):
         # Intent: the same for a checklist question that no place covers, which shows its proof too.

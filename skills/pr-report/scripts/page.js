@@ -59,7 +59,7 @@ function draw(){
  Object.keys(saved).forEach(function(id){var s=saved[id];if(document.getElementById(id)||!held_back(s))return;
   doubted++;lists.open.push('- From an earlier report: '+(s.title||id)+' ('+s.on+')');
   var li=document.createElement('li'),b=document.createElement('button');li.className='st2';b.type='button';b.dataset.drop=id;
-  b.textContent='It is dealt with';li.textContent=(s.title||id)+(s.effect==='red'?': you said it must be fixed. ':': you left it open. ');li.appendChild(b);list.appendChild(li)});
+  b.textContent='It is dealt with';li.textContent=(s.title||id)+(id===untold?'. They are not listed here. Find them in your copy of the record. ':s.effect==='red'?': you said it must be fixed. ':': you left it open. ');li.appendChild(b);list.appendChild(li)});
  earlier.hidden=!list.firstChild;
  var open=points.length-count.green-count.red+doubted;
  var v=count.red?'red':open?'open':'green';
@@ -71,6 +71,8 @@ function draw(){
   v==='green'?'You settled every point and none must be fixed. This is your decision; it does not prove the code is free of faults.':
   answered||doubted?many(open,'point','points')+' still open. Nothing has stopped the approval so far.':
   many(points.length,'point','points')+' to settle. Start with the first: it is the most likely to stop the approval.';
+ if(saved[untold])document.getElementById('sub').textContent=(v==='red'?document.getElementById('sub').textContent+' ':'')+
+  'Some earlier answers that hold the approval back are missing here. It stays held until you say they are dealt with.';
  var out=[];
  if(answered||doubted){
   out.push(document.getElementById('word').textContent+' (version '+version+')');

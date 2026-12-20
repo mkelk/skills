@@ -162,6 +162,14 @@ class Running(unittest.TestCase):
         self.addCleanup(ask.lavish, ["stop"], dict(self.env, LAVISH_AXI_STATE_DIR=env["LAVISH_AXI_STATE_DIR"]))
         return ask.wait_for(env, True, 30)
 
+    def test_a_server_started_again_under_the_same_folder_name_is_replaced(self):
+        # Intent: the report goes only to the process this launcher verified.
+        mine = ask.server(self.env)
+        ask.lavish(["stop"], mine)
+        other = self.stray(dict(mine, LAVISH_AXI_HTML_APP_API_URL="http://127.0.0.1:8"))["process_id"]
+        ask.server(self.env)
+        self.assertNotEqual(ask.health(self.env)["process_id"], other)
+
     def test_a_server_asked_to_serve_another_address_is_replaced(self):
         # Intent: serve only to this computer, also an address the server has not got yet.
         mine = ask.server(self.env)
@@ -212,14 +220,15 @@ class Running(unittest.TestCase):
         os.remove(self.page)
         self.assertEqual(ask.end(self.page, self.env), "session: ended")
         self.assertFalse(os.path.exists(self.page))
-        # The next report of this work folder still opens without being asked to reopen.
+        # Lavish cannot say the person did not close it meanwhile, so only an asked-for reopen opens it again.
         with open(self.page, "w", encoding="utf-8") as f:
             f.write("<!doctype html><title>Oven rota</title><body><p>Rye on Fridays.</p></body>")
-        said = io.StringIO()
-        with mock.patch.dict(os.environ, self.env), mock.patch.object(ask, "switched_on", return_value=True), \
-                contextlib.redirect_stdout(said):
-            self.assertEqual(ask.main(["open", self.work, "--no-open"]), 0)
-        self.assertIn("status: opened", said.getvalue())
+        for words, status in (([], "user-ended"), (["--reopen"], "opened")):
+            said = io.StringIO()
+            with mock.patch.dict(os.environ, self.env), mock.patch.object(ask, "switched_on", return_value=True), \
+                    contextlib.redirect_stdout(said):
+                self.assertEqual(ask.main(["open", self.work, "--no-open", *words]), 0)
+            self.assertIn("status: " + status, said.getvalue())
 
 
 if __name__ == "__main__":

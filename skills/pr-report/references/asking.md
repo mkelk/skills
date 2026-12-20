@@ -18,7 +18,9 @@ page: it holds the repository's code. It needs Node 22 or newer; the first run f
 If it does not start, give the person the ordinary report's path and answer in the conversation.
 
 `wait` stays quiet until the person sends something. Leave it running, in the background if your harness will wake
-you when it ends. If the person ended the session in the browser, do not reopen it unasked. The setup file is read
+you when it ends. If the person ended the session in the browser, do not reopen it unasked; when
+they ask to see the report again, run `open` with `--reopen`. Lavish counts an `end` given after the page was removed
+the same way. The setup file is read
 again before each `open`, `wait` and `say`; `end` works also after it has switched asking off, and starts nothing.
 
 ## When the person asks
@@ -44,6 +46,9 @@ Never answer a point for the person, and do not tell them what to tick unasked.
 ## What stays when the page updates
 
 - Answers, notes and doubts stay, held by the person's browser tab. Closing the tab forgets them.
+- A very long record may not fit across an update. The page then says so. If answers that hold the approval back were
+  left behind, the approval stays held until the person finds them in their copy of the record and says they are dealt
+  with.
 - A point whose lines, words, proof or answers changed is open again.
 - A "no" or "not known yet" on a point that is gone, or that now has another title, stays listed, and counts, until
   the person says it is dealt with.
