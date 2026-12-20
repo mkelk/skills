@@ -43,10 +43,11 @@ def look(repo):
     out.append("Host address: %s" % url)
 
     rows = [r.split("\t") for r in git(repo, "log", "--first-parent", "-n", "400", "--format=%P%x09%s", main).split("\n") if r]
-    squash = sum(1 for p, s in rows if len(p.split()) <= 1 and re.search(r"\(#\d+\)$", s))
+    numbered = sum(1 for p, s in rows if len(p.split()) <= 1 and re.search(r"\(#\d+\)$", s))
     merges = [s for p, s in rows if len(p.split()) > 1]
-    out.append("Last %d changes on the main line: %d squash merges ending (#number), %d merge commits, %d of them naming a number."
-               % (len(rows), squash, len(merges), sum(bool(re.search(r"[#!]\d+", s)) for s in merges)))
+    out.append("Last %d changes on the main line: %d single commits ending (#number), which can be a pull request's or an "
+               "issue's, %d merge commits, %d of them naming a number."
+               % (len(rows), numbered, len(merges), sum(bool(re.search(r"[#!]\d+", s)) for s in merges)))
 
     tests = [f for f in files if re.search(TESTS, f)]
     out.append("Test files: %d, mostly in %s" % (len(tests), counted([folder(f) for f in tests], 4)))

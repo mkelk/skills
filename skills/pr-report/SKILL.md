@@ -37,11 +37,13 @@ whether to measure the change with it through `--config`, as the script prints.
 ## Steps
 
 1. Facts. `python3 <skill>/scripts/facts.py --repo <copy> <number, branch or commit>`
-   The work folder is `~/pr-reports/<repository>/<target>`; `--out` picks another. A number that is not merged must be
-   fetched first; the script prints the command, so fetch again before each report. A branch name reads the local
-   branch; give `origin/<branch>` to read the fetched one. When history cannot tell where a change began, give both
-   commits: `--base <before> --head <after>`. When the change has moved, the script sets earlier readings aside:
-   read and judge the new version again.
+   The work folder is `~/pr-reports/<repository>/<target>`; `--out` picks another. A number is found by the merge
+   commit that names it, or by the change's own commits. When this copy lacks them, the script prints the command that
+   fetches them, merged or not: run it, then the same command again. Fetch again before each report on a change that
+   is not merged. A title ending in `(#57)` is no proof, since 57 can be an issue; the script says how to go on.
+   A branch name reads the local branch; give `origin/<branch>` to read the fetched one. When history cannot tell where
+   a change began, give both commits: `--base <before> --head <after>`. When the change has moved, the script sets
+   earlier readings aside: read and judge the new version again.
 2. When `facts.py` has finished, start the second reader before you form your own list, so that the two are
    independent: a fresh agent that gets only the text under "The second reader" in `references/reading.md`, the work
    folder and the repository path. It writes `second.json`. Do not read it until step 4.

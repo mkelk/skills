@@ -1,7 +1,8 @@
 # The setup talk
 
-Run it when a repository has no setup file, or when the person asks for `/pr-report setup`. It ends with a setup file
-that a person has corrected on real changes. Say at the start that no report is made until it is saved.
+Run it when a repository has no setup file, or when the person asks for `/pr-report setup`. It is two short asks: a few
+questions about the repository, then whether one or two finished changes look rightly sorted. Say at the start that no
+report is made until the setup is saved.
 
 ## 1. Look first, ask later
 
@@ -15,38 +16,65 @@ Read, do not ask. Say what you found and where.
 
 ## 2. Ask what the repository cannot show
 
-Ask a few at a time, each with what you found and a proposal. Follow the answers.
+Ask these a few at a time, in words like the ones here, each with what you found and your proposal. The person should
+be able to answer at a glance: name things as they would, not by path or field name. Follow the answers.
 
-| Question | Proposal to offer |
+| Ask | Answers to offer |
 |---|---|
-| What hurts most if it goes wrong here? | At most three areas, from the folders and words found |
-| Which kinds of users see different things? | The kinds named in the code, or none |
-| What may be skipped without reading? | Generated files |
-| May a small change away from the sensitive areas be called fine to approve unread? | No, until three sample changes are checked |
-| Is this setup yours alone or the team's? | Yours, outside the shared files |
-| May a report leave this computer? | No |
+| What hurts most if it goes wrong here? The report looks hardest there. | Up to three areas, from the folders and words you found |
+| Which kinds of users see different things? | The kinds named in the code, or no difference |
+| What may be skipped without reading? | The generated files you found |
+| May a report say that a small change outside those areas is fine to approve without reading it? It starts doing so once you have confirmed this setup at the end of the talk. | Yes, up to 30 changed lines of code (proposal). Or never |
+| Is this setup yours alone or the team's? | Yours, kept on this computer and not committed (proposal). Or the team's, committed for everyone |
+| May a report ever be shown to others? A report contains pieces of your code. | "No, reports are for me only" (proposal). Or "Yes, I may share one with a colleague or upload it" |
 
-## 3. Write a draft
+Do not ask about the sorting of changes yet: it depends on these answers, and it gets an ask of its own in step 4.
 
-Start from `scripts/starter.json` and change it with what you learned. `references/setup-file.md` describes every
-field. Keep `"confirmed": false`. Put no person's name in it: it holds rules about the repository and nothing else.
-Save the draft outside the working copy, and check it:
+## 3. Write a draft and check it yourself
+
+Start from `scripts/starter.json` and change it with the answers. `references/setup-file.md` describes every field;
+"never" to small changes is `"limits": {"small_logic_lines": 0}`. Keep `"confirmed": false`. Put no person's name in
+it: it holds rules about the repository and nothing else. Save the draft outside the working copy, and check it:
 
     python3 <skill>/scripts/setupfile.py check <draft>
 
-## 4. Try it on three finished changes
-
-Pick three recent finished changes, at least one of which touches a sensitive area. For each:
+Then sort three recent finished changes with it, at least one of which touches a sensitive area:
 
     python3 <skill>/scripts/facts.py --repo <repo> <number> --config <draft> --sorting --out <a temporary folder>
 
-Show the person how each file was sorted and whether the whole change could be approved unread. Say which files were
-placed in no group. Let them correct the sorting, change the draft, and run the three again until they agree.
+Going through the files is your work, not the person's. Place every file that is in no group. Look for files marked
+for an area only because of a word in their name, and for files that belong to an area and are not marked. Change the
+draft and sort again until you would stand by the result.
+
+## 4. Show one or two, and ask one question
+
+In an ask of its own, show at most two of the changes, each with its title and one line that says what a report would
+tell the person to do with it and why. Take one that touches a sensitive area and, unless the answer was "never", a
+recent one that would be fine to approve unread, if there is one, because that is what confirming allows. `--sorting`
+says "no" to every change while the setup is not confirmed; when that is the only reason it gives, confirming turns it
+into "yes". After "never", leave out the last sentence of the example too.
+
+> This is how your answers sort two finished changes:
+> 1. **#128 Refund a late delivery**: read it closely, because 40 of its lines decide what someone gets back.
+> 2. **#131 Shorten the basket text**: fine to approve unread, because it changes 6 lines of page code outside your
+>    three areas.
+>
+> Does anything here look wrong? If not, later reports may call a small change like the second one fine to approve
+> unread.
+
+Keep file lists for when they ask. When only the person can say where something belongs, ask that too, and say what
+each answer leads to.
+
+- **Nothing looks wrong:** the setup is confirmed.
+- **Something does:** correct the draft, sort the same changes again and show them again.
+- **They cannot tell, or skip it:** that is a fine answer. Save the setup unconfirmed. Reports work, but never call a
+  whole change fine to approve unread. Say so, and offer to ask again after their first report.
 
 ## 5. Save it
 
-Ask the person to confirm that the three now sort as they would. Only then set `"confirmed": true` and name the three
-under `samples`. Save where they chose (`setupfile.py where <repo>` prints both places):
+Set `"confirmed": true` only when the person has seen these sortings, made with their own answers, and said that
+nothing looks wrong. Name the changes they saw under `samples`. Save where they chose (`setupfile.py where <repo>`
+prints both places):
 
 - **Yours alone:** `pr-report/config.json` in the git common directory. It is never committed, and every worktree of
   the repository sees it. To keep the file elsewhere, write `{"use": "<path>"}` there.

@@ -46,19 +46,18 @@ def resolve(repo, host, target, ends=None):
     if n is not None:
         if host.kind == "git":
             raise SystemExit("This repository's setup names no host with numbers. Give a branch or a commit.")
-        found = host.merged(repo, n, main_branch(repo))
+        main = main_branch(repo)
+        ref = next((r for r in host.refs(n) if rev(repo, r)), None)
+        base, head = branch_ends(repo, ref) if ref else (None, None)
+        found = host.merged(repo, n, main) or ref and landed(repo, base, head, main)
         if found:
             return n, found[0], found[1], found[1], None
-        for ref in host.refs(n):
-            if rev(repo, ref):
-                base, head = branch_ends(repo, ref)
-                if base == head:
-                    break
-                return n, base, head, None, ref
-        raise SystemExit(
-            "%s is not found as merged in this copy's history. If it is not merged, fetch it first:\n  %s\n"
-            "If it was merged without its number, give both commits: --base <before> --head <after>."
-            % (host.label(n), host.fetch_hint(n)))
+        if not ref:
+            raise SystemExit(not_here(repo, host, n, main))
+        if base == head:
+            raise SystemExit("%s is on the main branch, and history cannot tell where it began. Give both commits: "
+                             "--base <before> --head <after>." % host.label(n))
+        return n, base, head, None, ref
     ref = target if rev(repo, target) else "origin/" + target
     if not rev(repo, ref):
         raise SystemExit("No branch or commit called %r in this copy." % target)
@@ -70,6 +69,42 @@ def resolve(repo, host, target, ends=None):
         raise SystemExit("%r has no commits beyond the main branch. Give the merge commit, the number, or both "
                          "commits with --base and --head." % target)
     return None, base, head, None, branch_name(target)
+
+
+def landed(repo, base, head, main):
+    """(commit before, commit after) where the main branch took in the commits base..head, or None. Found by what
+    changed, because the title of a merge or of a squashed commit can say anything."""
+    if base == head:
+        for row in git(repo, "log", "--first-parent", "--merges", "--format=%H %P", main).split("\n"):
+            if head in row.split()[2:]:
+                return tuple(row.split()[1::-1])
+        return None
+    paths = git(repo, "diff", "--name-only", "--no-renames", base, head).split("\n")[:-1]
+    log = git(repo, "log", "--first-parent", "--no-merges", "--reverse", "--name-only", "--no-renames", "--format=%x01%H",
+              base + ".." + main)
+    for block in log.split("\x01")[1:]:
+        sha, *names = [line for line in block.split("\n") if line]
+        if paths and names == paths and changed_text(repo, sha + "^1", sha) == changed_text(repo, base, head):
+            return rev(repo, sha + "^1"), sha
+    return None
+
+
+def changed_text(repo, before, after):
+    """The removed and added lines of each file, without what differs when the rest of the file has moved on."""
+    return [line for line in git(repo, "diff", "--binary", *DIFF, before, after).split("\n")
+            if not line.startswith((" ", "@@ ", "index ", "similarity index "))]
+
+
+def not_here(repo, host, n, main):
+    """What to do when the copy does not hold the commits of a number."""
+    said = ("This copy does not hold the commits of %s. Fetch them, whether it is merged or not, and run the same "
+            "command again:\n  %s\n" % (host.label(n).lower(), host.fetch_hint(n)))
+    sha = host.titled(repo, n, main)
+    if not sha:
+        return said + "If they cannot be fetched, give both commits: --base <before> --head <after>."
+    return said + ("The title of commit %s ends with (#%d), but that can be the number of an issue. If the fetch says\n"
+                   "\"couldn't find remote ref\", %d is not a %s. To report on that commit, give %s instead of the number."
+                   % (sha[:10], n, n, host.noun.lower(), sha[:10]))
 
 
 def branch_name(target):
@@ -91,6 +126,12 @@ def refs_read(repo, host, change, target):
         sha = rev(repo, other)
         if sha and sha != head:
             lines.append("%s is at %s, not the same. Run again with %s to report on that one." % (other, sha[:10], other))
+    sha = number and host.titled(repo, number, main_branch(repo))
+    if sha:
+        lines.append("The title of commit %s on the main branch ends with (#%d), but its lines are not the same. If %s was "
+                     "merged since you fetched it, fetch it again:\n  %s\nIf they still differ, give %s to report on what "
+                     "the main branch took in."
+                     % (sha[:10], number, host.label(number).lower(), host.fetch_hint(number), sha[:10]))
     return lines
 
 
@@ -629,10 +670,10 @@ def collect(repo, target, rules, ends=None):
     if host.kind == "github":
         # The pull request's own number is written the way an issue is.
         issues.discard(number)
-        if merge:
+        if merge and not number:
             committer, _, title = git(repo, "log", "-1", "--format=%ce%x09%s", head).strip().partition("\t")
-            # Many projects end their own titles with an issue's number. Only on a commit GitHub made itself does the
-            # closing number name the pull request.
+            # Many projects end their own titles with an issue's number. Only on a commit GitHub made itself is the
+            # closing number taken for the pull request's.
             squashed = r"|\(#(\d+)\)$" if committer == "noreply@github.com" else ""
             own = re.search(r"^Merge pull request #(\d+) " + squashed, title)
             issues -= {int(x) for x in own.groups() if x} if own else set()
@@ -674,6 +715,8 @@ def collect(repo, target, rules, ends=None):
 def gates(rules, facts):
     """Why the whole change may not be called fine unread, whatever its size."""
     out = []
+    if not rules["limits"]["small_logic_lines"]:
+        out.append("this repository's setup says that a whole change is never fine to approve unread")
     if not rules["confirmed"]:
         out.append("no person has confirmed this repository's setup on sample changes")
     if facts["unplaced"]:
