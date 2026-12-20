@@ -554,7 +554,7 @@ def own_programs(rules, files):
 
 def is_setup(rules, f):
     """Whether a changed file is the team's setup or the file this report's setup was read from."""
-    return any(p.startswith(".pr-report/") or p == rules.get("_file") for p in (f["path"], f["old_path"]))
+    return any(p.startswith(setupfile.FOLDER + "/") or p == rules.get("_file") for p in (f["path"], f["old_path"]))
 
 
 def collect(repo, target, rules, ends=None):
@@ -955,6 +955,12 @@ def main():
         print("No setup file for this repository, so no report was made.\n"
               "Start the setup talk: references/setup.md of this skill, or `/pr-report setup`.")
         raise SystemExit(3)
+    except setupfile.Unmerged as e:
+        print("The team's setup file %s is in this working copy, but no commit holds it yet, so no report was made.\n"
+              "Do not start the setup talk. Once the file is committed on the main line, reports on later changes\n"
+              "read it. Until then, give it with --config:\n"
+              "  --config %s" % (e, os.path.join(setupfile.top(a.repo), str(e))))
+        raise SystemExit(4)
     except setupfile.Newer as e:
         print("This change began before the setup file %s was added, so no report was made. The setup exists:\n"
               "do not start the setup talk. To measure this change with the newer file, which was not there to judge\n"

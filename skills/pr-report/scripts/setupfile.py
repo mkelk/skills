@@ -2,14 +2,18 @@
 """The one data-only setup file of a repository: where it is found, what it may hold, and nothing else.
 
 usage: setupfile.py check <file>     say whether a setup file can be used
-       setupfile.py where [repo]     say where a private and a shared setup file go
+       setupfile.py where [repo]     say where the team's and a private setup file go, and which exist
 """
 import hashlib, json, os, re, subprocess, sys
 from common import git, rev
 
 FORMAT = 1
-SHARED = ".pr-report/config.json"
+# The team's setup is committed here, so that everyone who reviews the repository gets the same rules.
+FOLDER = ".config/pr-report"
+SHARED = FOLDER + "/config.json"
+# One person's fallback, in the git common directory: never committed, seen by every worktree.
 PRIVATE = os.path.join("pr-report", "config.json")
+MAIN_REFS = ("origin/HEAD", "origin/main", "origin/master", "main", "master", "HEAD")
 GROUPS = ("instructions", "generated", "translations", "assets", "docs", "tests", "styles", "build", "migration",
           "frontend", "backend", "other")
 HOSTS = ("gitlab", "github", "git")
@@ -43,6 +47,10 @@ class Missing(Exception):
 
 class Newer(Exception):
     """There is a setup file, but the change began before it."""
+
+
+class Unmerged(Newer):
+    """The team's setup file is in the working copy, and no commit holds it yet."""
 
 
 def fields(value, spec, where):
@@ -156,67 +164,95 @@ def common_dir(repo):
     return os.path.realpath(os.path.join(repo, git(repo, "rev-parse", "--git-common-dir").strip()))
 
 
+def top(repo):
+    return os.path.realpath(git(repo, "rev-parse", "--show-toplevel").strip())
+
+
 def at(repo, commit, path):
     """A setup file as a commit holds it, or None."""
     r = subprocess.run(["git", "-C", repo, "show", "%s:%s" % (commit, path)], capture_output=True)
     return None if r.returncode else r.stdout.decode("utf-8-sig", "replace")
 
 
+def on_main(repo, path):
+    """A setup file as the main line holds it, else as the checked-out commit does, or None."""
+    for ref in MAIN_REFS:
+        text = at(repo, ref, path) if rev(repo, ref) else None
+        if text is not None:
+            return text
+    return None
+
+
 def inside(path, folder):
     return os.path.commonpath([path, folder]) == folder
 
 
-def own(repo, explicit=None):
-    """A setup the person chose, which no change under review can touch: ("file", path) or ("tracked", path in
-    the repository) for a private pointer into the working copy, or None."""
-    if explicit:
-        return "file", explicit
-    private = os.path.join(common_dir(repo), PRIVATE)
-    if not os.path.exists(private):
+def private(repo):
+    """The person's own fallback setup, which no change under review can touch: ("file", path), or ("tracked",
+    path in the repository) for a pointer into the working copy, or None."""
+    mine = os.path.join(common_dir(repo), PRIVATE)
+    if not os.path.exists(mine):
         return None
     try:
-        with open(private, encoding="utf-8") as f:
+        with open(mine, encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, ValueError) as e:
         raise Unusable("the private setup file cannot be read: %s" % e)
     if not (isinstance(data, dict) and set(data) == {"use"}):
-        return "file", private
+        return "file", mine
     if not isinstance(data["use"], str):
         raise Unusable("use must be a path")
-    target = os.path.realpath(os.path.join(os.path.dirname(private), os.path.expanduser(data["use"])))
-    top = os.path.realpath(git(repo, "rev-parse", "--show-toplevel").strip())
+    target = os.path.realpath(os.path.join(os.path.dirname(mine), os.path.expanduser(data["use"])))
     # A file of the working copy may be the version under review, so it is read from before the change instead.
-    if inside(target, top) and not inside(target, common_dir(repo)):
-        return "tracked", os.path.relpath(target, top)
+    if inside(target, top(repo)) and not inside(target, common_dir(repo)):
+        return "tracked", os.path.relpath(target, top(repo))
     return "file", target
 
 
+def on_disk(repo, path, origin):
+    """A setup file read as it is now. _file is its path in the repository, so that a change which edits it is
+    seen."""
+    rules = read(path, origin)
+    path = os.path.realpath(path)
+    if inside(path, top(repo)) and not inside(path, common_dir(repo)):
+        rules["_file"] = os.path.relpath(path, top(repo))
+    return rules
+
+
 def first_look(repo, explicit=None):
-    """The setup that says how to find the change. A shared file is read again from before the change."""
-    mine = own(repo, explicit)
+    """The setup that says how to find the change: --config, the team's file on the main line, else a private
+    one. The setup the change is measured with is read again from before the change."""
+    if explicit:
+        return read(explicit, "given with --config")
+    text = on_main(repo, SHARED)
+    if text is not None:
+        return parse(text, "shared")
+    mine = private(repo)
     if mine and mine[0] == "file":
-        return read(mine[1], "given with --config" if explicit else "private")
-    path = mine[1] if mine else SHARED
-    for ref in ("origin/HEAD", "origin/main", "origin/master", "main", "master", "HEAD"):
-        text = at(repo, ref, path) if rev(repo, ref) else None
-        if text is not None:
-            return parse(text, "shared")
+        return read(mine[1], "private")
+    text = on_main(repo, mine[1]) if mine else None
+    if text is not None:
+        return parse(text, "shared")
+    if os.path.exists(os.path.join(top(repo), SHARED)):
+        raise Unmerged(SHARED)
     raise Missing()
 
 
 def for_change(repo, base, explicit=None):
-    """The setup a change is measured with. _file is its path in the repository, so that a change which edits
-    it is seen."""
-    mine = own(repo, explicit)
-    if mine and mine[0] == "file":
-        rules = read(mine[1], "given with --config" if explicit else "private")
-        top = os.path.realpath(git(repo, "rev-parse", "--show-toplevel").strip())
-        path = os.path.realpath(mine[1])
-        if inside(path, top) and not inside(path, common_dir(repo)):
-            rules["_file"] = os.path.relpath(path, top)
-        return rules
-    path = mine[1] if mine else SHARED
-    text = at(repo, base, path)
+    """The setup a change is measured with. The team's file as it was before the change comes first; a private
+    one is a fallback for a repository that had none then, so a change that adds the team's file is still judged
+    by the private one."""
+    if explicit:
+        return on_disk(repo, explicit, "given with --config")
+    text = at(repo, base, SHARED)
+    path = SHARED
+    if text is None:
+        mine = private(repo)
+        if mine and mine[0] == "file":
+            return on_disk(repo, mine[1], "private")
+        if mine:
+            path = mine[1]
+            text = at(repo, base, path)
     if text is None:
         # first_look found it on a later commit, so the setup exists and this change began before it.
         raise Newer(path)
@@ -236,8 +272,13 @@ def main(argv):
             "confirmed by a person" if rules["confirmed"] else "not yet confirmed by a person"))
     elif len(argv) in (2, 3) and argv[1] == "where":
         repo = argv[2] if len(argv) == 3 else "."
-        print("private (yours alone): %s" % os.path.join(common_dir(repo), PRIVATE))
-        print("shared (the team's, committed): %s" % SHARED)
+        shared = ("committed" if on_main(repo, SHARED) is not None else
+                  "in the working copy, not committed yet" if os.path.exists(os.path.join(top(repo), SHARED)) else
+                  "not there")
+        mine = os.path.join(common_dir(repo), PRIVATE)
+        print("the team's, used first: %s (%s)" % (SHARED, shared))
+        print("yours alone, used only when the team's is not committed: %s (%s)" % (
+            mine, "there" if os.path.exists(mine) else "not there"))
     else:
         raise SystemExit(__doc__)
 
