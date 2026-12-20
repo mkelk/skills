@@ -3,9 +3,15 @@ var verdict=document.getElementById('verdict'),all=function(s,o){return [].slice
 var points=all('.pt'),settled=all('.st'),strip=all('[data-go]'),record=document.getElementById('record');
 var key='pr-report:'+verdict.dataset.repo+':'+verdict.dataset.key,version=verdict.dataset.version,current=0,saved={};
 var marks={green:'\u2713',red:'!',open:'?'};
-// Storage can be refused (a sandboxed viewer, a private window); the report then forgets on reload.
-function load(){try{var v=JSON.parse(localStorage.getItem(key));if(v&&typeof v==='object')saved=v}catch(x){}}
-function store(){try{localStorage.setItem(key,JSON.stringify(saved))}catch(x){}}
+// Storage can be refused (a sandboxed viewer, a private window); the report then forgets on reload, except under
+// Lavish, which keeps the fields of a tagged block and puts them back into the next version of the page. The answers
+// travel in such fields as a whole, so one whose point the next version no longer has is not lost.
+var kept=all('#kept textarea');
+function parse(text){try{var v=JSON.parse(text);if(v&&typeof v==='object')saved=v}catch(x){}}
+function load(){try{parse(localStorage.getItem(key))}catch(x){}}
+function store(){var text=JSON.stringify(saved);try{localStorage.setItem(key,text)}catch(x){}
+ kept.forEach(function(f,i){f.value=text.substr(i*2000,2000)});
+ if(kept.length)kept[0].dispatchEvent(new Event('input',{bubbles:true}))}
 function entry(el){var s=saved[el.id];return s&&s.fp===el.dataset.fp?s:null}
 function held_back(s){return !!s&&(!!s.doubt||s.effect==='red'||s.effect==='open')}
 function write(el,change){var s=entry(el)||{fp:el.dataset.fp};for(var k in change)s[k]=change[k];s.title=el.dataset.title;s.on=new Date().toISOString().slice(0,10);s.version=version;saved[el.id]=s;store();draw()}
@@ -16,13 +22,13 @@ function draw(){
  var count={green:0,red:0,open:0},lists={red:[],open:[],green:[]},answered=0;
  points.forEach(function(p,i){
   var s=entry(p),stale=saved[p.id]&&!s,effect=null,text='';
-  all('[data-effect]',p).forEach(function(b){var on=!!s&&s.choice===b.dataset.record;b.setAttribute('aria-pressed',on);
-   b.querySelector('i').textContent=on?marks[b.dataset.effect]:'';if(on){effect=b.dataset.effect;text=b.dataset.record}});
+  all('[data-effect]',p).forEach(function(b){var on=!!s&&s.choice===b.dataset.record;b.checked=on;
+   b.nextElementSibling.textContent=on?marks[b.dataset.effect]:'';if(on){effect=b.dataset.effect;text=b.dataset.record}});
   // A later report may word its answers differently: a no or not known given to the same lines still counts.
   var earlier=!effect&&s&&s.choice?'You answered this earlier, in other words: \u201c'+s.choice+'\u201d':'';
   if(earlier&&held_back(s)){effect=s.effect;text=s.choice}
   var memo=p.querySelector('.memo');if(document.activeElement!==memo)memo.value=s&&s.note||'';
-  var state=earlier?earlier+(effect?' It still counts until you answer again.':' Decide again.'):effect==='red'?'This stops the approval.':effect==='green'?'Settled. You can change your answer at any time.':effect?'Still open.':stale?'The code behind this changed since you answered. Decide again.':'';
+  var state=earlier?earlier+(effect?' It still counts until you answer again.':' Decide again.'):effect==='red'?'This stops the approval.':effect==='green'?'Settled. You can change your answer at any time.':effect?'Still open.':stale?'This point changed since you answered. Decide again.':'';
   p.querySelector('.state').textContent=state;
   var b=strip[i];if(effect)b.dataset.s=effect;else delete b.dataset.s;b.querySelector('b').textContent=b.dataset.n+(effect?' '+marks[effect]:'');
   if(effect){count[effect]++;answered++}
@@ -79,15 +85,19 @@ document.addEventListener('keydown',function(ev){
 });
 document.addEventListener('click',function(ev){
  var j=ev.target.closest('[data-jump]');if(j){jump(j);return}
+ // Picking the ticked answer again takes it back.
+ if(ev.target.dataset.effect){var a=ev.target,p=a.closest('.pt'),s=entry(p);var off=s&&s.choice===a.dataset.record;write(p,{choice:off?null:a.dataset.record,effect:off?null:a.dataset.effect});return}
  var b=ev.target.closest('button');if(!b)return;
  if(b.dataset.go!==undefined){show(+b.dataset.go)}
- else if(b.dataset.effect){var p=b.closest('.pt'),s=entry(p);var off=s&&s.choice===b.dataset.record;write(p,{choice:off?null:b.dataset.record,effect:off?null:b.dataset.effect})}
  else if(b.dataset.step){show(current+ +b.dataset.step);points[current].scrollIntoView({block:'nearest'})}
  else if(b.dataset.drop){delete saved[b.dataset.drop];store();draw()}
  else if(b.id==='reset'){saved={};store();show(0);draw()}
 });
 document.addEventListener('input',function(ev){var m=ev.target.closest('.memo');if(m)write(m.closest('.pt'),{note:m.value.slice(0,600)})});
 document.addEventListener('change',function(ev){var el=ev.target.closest('.st');if(el&&ev.target.type==='checkbox')write(el,ev.target.checked?{doubt:true}:{doubt:false,choice:null,effect:null})});
+// Lavish puts the fields back after the page has loaded, on this same message, so read them one turn later.
+addEventListener('message',function(ev){if(ev.source!==parent||!ev.data||ev.data.type!=='lavish:restoreReviewState')return;
+ setTimeout(function(){parse(kept.map(function(f){return f.value}).join(''));draw()},0)});
 document.getElementById('points').classList.add('one');
 load();show(0);draw();
 })();

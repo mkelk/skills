@@ -11,6 +11,13 @@ The report sorts every changed line into three groups: read closely, skim, and c
 asks a few questions with the answer already drafted and proven, and a fixed rule turns the answers into a verdict.
 It reads git history only and writes nothing to the code host.
 
+## Asking from the page
+
+With `"lavish": true` in the setup file, the report can also be opened in
+[Lavish](https://github.com/kunchenguid/lavish-axi): mark a place, ask Claude, and the open page updates with your
+answers kept. It is off unless the setup file switches it on. It runs one pinned version on this computer only, with
+usage counts off and publishing blocked, and needs Node 22 or newer.
+
 ## Three layers
 
 - **The skill**: measuring, two independent readings, a check that refuses anything that does not hold, and the page.
@@ -34,4 +41,5 @@ Python 3.9 or newer and git.
 
     python3 -m unittest discover -s skills/pr-report/tests
 
-The tests that open the page need a Chromium browser and are skipped without one.
+The tests that open the page need a Chromium browser and are skipped without one. The test that tries to publish
+needs Lavish's pinned version in npm's cache (run `ask.py` once) and is skipped without it.

@@ -573,23 +573,25 @@ class Answers(unittest.TestCase):
         self.work = tempfile.mkdtemp(prefix="report-page-")
         self.addCleanup(shutil.rmtree, self.work, ignore_errors=True)
 
-    def open(self, steps, given=None):
-        """Builds the page from the repository as it stands, runs the steps in a browser and returns what they saw."""
+    def open(self, steps, given=None, ask=False):
+        """Builds the page from the repository as it stands, runs the steps in a browser and returns what they saw.
+        ask builds the page Claude can be asked from, in a browser that remembers nothing of earlier pages."""
         rules = shop()
         model = check.build(facts.collect(self.repo.path, "change", rules), given or judgement(), self.repo.path, rules)
         page.remember(model, self.work)
         # The page's own policy would refuse the driving script.
-        html = re.sub(r"<meta http-equiv[^>]*>", "", page.render(model))
+        html = re.sub(r"<meta http-equiv[^>]*>", "", page.render(model, ask=ask))
         driver = ("<script>var seen=[],points=[].slice.call(document.querySelectorAll('.pt'));"
                   "function word(){seen.push(document.getElementById('word').textContent)}"
                   "function answer(i,e){points[i].querySelector('[data-effect='+e+']').click()}"
-                  "%s;var o=document.createElement('pre');o.id='seen';o.textContent=seen.join('|');"
-                  "document.body.appendChild(o)</script></body>" % steps)
+                  "%s;setTimeout(function(){var o=document.createElement('pre');o.id='seen';o.textContent=seen.join('|');"
+                  "document.body.appendChild(o)},100)</script></body>" % steps)
         target = os.path.join(self.work, "report.html")
         with open(target, "w", encoding="utf-8") as f:
             f.write(html.replace("</body>", driver))
-        dom = subprocess.run([BROWSER, "--headless=new", "--disable-gpu", "--no-sandbox",
-                              "--user-data-dir=" + os.path.join(self.work, "profile"), "--dump-dom", "file://" + target],
+        profile = tempfile.mkdtemp(dir=self.work) if ask else os.path.join(self.work, "profile")
+        dom = subprocess.run([BROWSER, "--headless=new", "--disable-gpu", "--no-sandbox", "--virtual-time-budget=1000",
+                              "--user-data-dir=" + profile, "--dump-dom", "file://" + target],
                              check=True, capture_output=True, text=True, timeout=60).stdout
         return re.search(r'<pre id="seen">(.*?)</pre>', dom).group(1).split("|")
 
@@ -602,7 +604,7 @@ class Answers(unittest.TestCase):
         self.assertEqual(self.open("word()"), ["You can approve"])
         self.repo.commit("more", {SERVICE: NEW.replace("ChargeFor(loaves);", "ChargeFor(loaves + 1);")})
         seen = self.open("word();seen.push(points[0].querySelector('.state').textContent)")
-        self.assertEqual(seen, ["Not known yet", "The code behind this changed since you answered. Decide again."])
+        self.assertEqual(seen, ["Not known yet", "This point changed since you answered. Decide again."])
 
     def test_an_earlier_answer_is_not_lost_when_the_answers_are_worded_differently(self):
         # Intent: a later reading words its answers anew; a "no" given to unchanged lines stays a "no".
@@ -634,6 +636,41 @@ class Answers(unittest.TestCase):
         self.assertEqual(self.open(all_green, gone), ["Not known yet"])
         self.assertEqual(self.open("document.querySelector('[data-drop]').click();" + all_green, gone),
                          ["You can approve"])
+
+    # What Lavish holds for the person while the page is loaded anew: the fields of the kept block.
+    KEEP = ("seen.push(btoa(unescape(encodeURIComponent(JSON.stringify("
+            "[].map.call(document.querySelectorAll('#kept textarea'),function(f){return f.value}))))))")
+
+    def reopen(self, held, steps, given):
+        """The next version of the asking page: the held fields are put back and announced, as Lavish does."""
+        return self.open("JSON.parse(decodeURIComponent(escape(atob('%s')))).forEach(function(v,i){"
+                         "document.querySelectorAll('#kept textarea')[i].value=v});"
+                         "postMessage({type:'lavish:restoreReviewState'},'*');"
+                         "setTimeout(function(){%s},20)" % (held, steps), given, ask=True)
+
+    def test_an_answer_stops_counting_when_its_point_changes_under_the_asking_page(self):
+        # Intent: on the page Claude is asked from, "an answer does not count once its point changed", and every
+        # other answer is kept across the update.
+        held = self.open("points.forEach(function(p,i){answer(i,'green')});" + self.KEEP, ask=True)[0]
+        ticked = "seen.push(points[1].querySelector('input:checked').dataset.effect)"
+        self.assertEqual(self.reopen(held, "word();" + ticked, judgement()), ["You can approve", "green"])
+        retold = judgement()
+        retold["places"][0]["text"] = "Nothing looks for room, and two callers rely on it."
+        seen = self.reopen(held, "word();seen.push(points[0].querySelector('.state').textContent);" + ticked, retold)
+        self.assertEqual(seen, ["Not known yet", "This point changed since you answered. Decide again.", "green"])
+
+    def test_a_no_on_the_asking_page_outlives_its_point(self):
+        # Intent: the person's answers are kept across updates; a reading Claude changed cannot withdraw a "no".
+        self.repo = change(self, {RECIPE: "rye\n"}, {RECIPE: "spelt\n"})
+        asked = plain(places=judgement()["places"])
+        asked["places"][0].update(ranges=[{"path": RECIPE, "start": 1, "end": 1}],
+                                  proof=[{"path": RECIPE, "line": 1}])
+        held = self.open("answer(0,'red');" + self.KEEP, asked, ask=True)[0]
+        os.remove(os.path.join(self.work, "places.json"))
+        all_green = "points.forEach(function(p,i){answer(i,'green')});word();"
+        again = self.reopen(held, all_green + self.KEEP, plain())
+        self.assertEqual(again[0], "Not known yet")
+        self.assertEqual(self.reopen(again[1], "word()", plain()), ["Not known yet"])
 
 
 if __name__ == "__main__":

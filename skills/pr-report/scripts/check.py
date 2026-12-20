@@ -622,7 +622,7 @@ def build(facts, judgement, repo, rules, first=None, second=None):
         "repo_name": rules["name"], "noun": host.noun.lower(), "areas": rules["sensitive"], "gates": facts["gates"],
         "label": host.label(change["number"]) if change["number"] else "Branch %s" % change["branch"],
         "change_url": host.change_url(change["number"]) if change["number"] else "",
-        "report_may_leave": rules["report_may_leave"], "setup": facts["setup"], "setup_changed": facts["setup_changed"],
+        "report_may_leave": rules["report_may_leave"], "lavish": rules["lavish"], "setup": facts["setup"], "setup_changed": facts["setup_changed"],
         "unplaced": facts["unplaced"], "not_named": facts["not_named"],
     }
 
