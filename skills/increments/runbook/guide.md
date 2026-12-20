@@ -9,7 +9,7 @@ The repo's own two files decide the details; this guide only decides who does wh
 A repo has increments on when `.increments/method.md` exists on its default branch.
 Check with `git show origin/<default>:.increments/method.md` or the project's files; never decide from a crewmate's copy.
 With neither file on the default branch, the repo is off: do none of the below except "Switch on", and the checks do nothing there.
-The repo's two files are `.increments/method.md` (plans, tests, docs, re-documenting, review) and `.increments/shared.md` (fresh copy, ports, what needs a port block, what needs a setting on its command line, what is never a crewmate's, other holds).
+The repo's two files are `.increments/method.md` (plans, tests, docs, re-documenting, review, live) and `.increments/shared.md` (fresh copy, ports, what needs a port block, what needs a setting on its command line, what is never a crewmate's, other holds).
 They are the repo's own, and updating this shared part never rewrites them.
 A third file, `.increments/issues.md`, is optional: it switches issue rules on (see "Issues" below). Increments does not need it, and it does nothing without `.increments/method.md`.
 
@@ -33,7 +33,7 @@ On the captain's approval of that card, file the part with `start_plan`, and do 
 
 While your card is open the run stays queued. Not now leaves it queued; say the run waits for an amount.
 If the repo's method file says `Review` → `increments: careful`, the plan card's part carries the careful tick and the run files at the Careful level; with `standard` or no line, every increment run still gets the independent review before its merge card, because the captain chose that: ask for it when the build reports.
-The run asks nothing between your cost card and its merge card.
+The run asks nothing between your cost card and its merge card, except on a Careful run: before its first edit it puts up one card asking the captain to accept the plan's human gates (live proofs only a person can give) as planned gaps, and it keeps building while that card waits. Live is defined once, in `crew-live.md`; each repo's method file says under `## Live` how a change runs live there and which proofs are human gates.
 
 ## Switch on, off, explain
 

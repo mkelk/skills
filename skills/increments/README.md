@@ -40,7 +40,7 @@ Updating the shared part never rewrites a repo's own files. A repo is "on" exact
   - `guard.py`: before every Bash call. Hands out a port block from one per-computer sheet, writes the copy's port settings (and writes them back when a later step replaced that file), stops commands the repo marks "never from a crewmate" (for example `myapp deploy`) and commands the repo says need a setting when their command line lacks it (for example `npx playwright test` with no `UI_PORT=…` in front), holds named single things for a time limit.
   - `docs_owed.py`: before `prepare_change`, `open_change`, `show_merge_card`. Stops a branch that moved code but committed no docs, unless a commit line says `Docs-none: <reason>` with the reason on that same line. Docs edited but not committed do not count, because the pull request carries only commits.
   Both read the repo's files from its **default branch**, not the crewmate's copy, so editing the copy cannot loosen them (the copy's own git refs are still the crewmate's), and both do nothing in a repo without the files.
-  `test_increments.py` tests both against scratch git repositories. It passes both here and in the skills repo's copy (`python3 skills/increments/tools/test_increments.py`).
+  `test_increments.py` tests both against scratch git repositories. It passes both here and in the skills repo's copy (`python3 skills/increments/tools/test_increments.py`); run here, one of its tests builds that copy in a scratch folder and runs the whole file there, because the skills repo runs no checks of its own.
 
 - **Setup view** `increments-setup/` (copied to `panel/` in the skills repo): a personal panel with one command in command search, "Show increments setup". For a project it shows, from the checkout's default branch, which of the 12 sections the repo set and which are left at the default, this computer's port blocks, and a box that tests a typed command against the repo's rules. It reads only: nothing is run, no block is taken (it asks `guard.py explain`), and a fetch happens only when its button is pressed.
 
@@ -55,7 +55,7 @@ Dropped: the tk tracker, ticks and waves, retros and the learnings file, a tag p
 
 ## A repo's two files
 
-`.increments/method.md`: `## Plans`, `## Testing` (`Part tests:`, `Epic gate:`, `Whole gate:`), `## Docs` (`code:`, `ignore:`, `docs:`, `Rule:` lines the docs check reads), `## Re-document` (`when: epic|increment`, `At epic end:`, `At increment end:`), `## Review` (`increments: careful | standard`, `epics: check | review | none`), `## Spending` (optional, prose).
+`.increments/method.md`: `## Plans`, `## Testing` (`Part tests:`, `Epic gate:`, `Whole gate:`), `## Docs` (`code:`, `ignore:`, `docs:`, `Rule:` lines the docs check reads), `## Re-document` (`when: epic|increment`, `At epic end:`, `At increment end:`), `## Review` (`increments: careful | standard`, `epics: check | review | none`), `## Live` (`how:`, `human gates:`: how the crew runs a change live and which live proofs only a person can give; the one definition of live is in the runbook's `crew-live.md`), `## Spending` (optional, prose).
 
 `.increments/shared.md`: `## Fresh copy`, `## Ports` (`settings file:` and `` - `WEB_PORT` = base+1 `` lines), `## Needs a block`, `## Needs a setting` (`` - `regex` needs `UI_PORT`: the repo's words ``), `## Never from a crewmate` (`` - `regex`: the repo's words ``), `## Other holds` (`` - `regex`: name, 30 min ``).
 

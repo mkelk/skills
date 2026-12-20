@@ -12,6 +12,7 @@ The counterpart of dmtix `bootstrap` and streams `init`. Writes two files (three
 - Instructions files (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`) and what they say about tests, docs, deploys.
 - Docs folders and any docs map; where plans and decision records already live.
 - Test commands: package scripts, `Makefile`, `pytest`, `cargo`, `go test`, CI config; which is quick (per part), which is the epic gate (the whole gate without its slow screen, picture or device steps; propose it) and which is the whole gate.
+- Live: how a crewmate runs a change live here (a live test command, the dev server with real keys, a host it may use), and which live proofs only a person can give (a production run, a key on the host, a sign-in the crew lacks, real payments). The instructions, env example, testing and deploy docs usually say.
 - Env example, dev-server and test ports, port settings; a test runner whose server takes a fixed port unless a setting names another (for Needs a setting); deploy commands and what must never run from a crewmate's copy.
 - Only when issues are asked for: the issue tracker and its labels in use (list them from the tracker), an existing issues skill or page and what it says, and any claim command. Report labels in use that nothing describes; offer them, never drop them.
 - `.tick/config.md` and `.devmeta/streams.md`: when present, the captain chose to copy their relevant sections into the new files (not point at them), so the new files stand alone. Copy only Testing, Docs, ports and never-from-a-crewmate content; leave streams' own mechanics out.
@@ -49,6 +50,10 @@ At increment end:
 ## Review
 increments: careful | standard
 epics: check | review | none
+
+## Live
+how: <how a crewmate runs a change live in this repo>
+human gates: <live proofs only a person can give, such as a production run, a key on the host or a sign-in>
 
 ## Spending
 <what this repo adds to the run's cost estimate: heavy gates, paid services, a per-part cost>
@@ -128,6 +133,7 @@ Spending: optional. Without it the first mate still estimates each run from its 
 Epic gate: run after each epic's check by an increment run. Without the line, the run uses the whole gate minus its slow steps and says so.
 epics: what runs after each group of epics. `check` (the default when the line is absent): one fresh high-effort step reads the epic, fixes it, then runs the epic gate once. `review`: a read-only review step, then a fix step. `none`: no per-epic step; all checking stays at the end.
 Review: `standard` still gets the independent review the captain chose for every increment run; `careful` adds a careful review of the build itself.
+Live: this repo's facts for the runbook's one definition of live, which your increments crew guidance carries; the story quotes that definition when it explains the section. A plan names a live proof only where a change needs one, runs it the way `how:` says, and names any proof `human gates:` covers as owed; a careful run asks about those before its first edit. Write detected facts only; leave a line out rather than guess. Without the section, the crew works both out from the repo's instructions.
 Docs: never list the plans folder under `docs:` (a plan is not documentation of the change); the checks also ignore it.
 Ports: the settings file named must be git-ignored (the guard writes block values into the copy's file); only `NAME = base+N` bullets are read, and offsets stay below the block size (ten).
 Guard patterns are regular expressions tried against each simple command, with quoted text and heredocs removed, so anchor them to the command (`^pnpm myapp deploy`); a pattern matching the empty string is ignored.
@@ -146,4 +152,4 @@ One pull request, Default care. Its story explains each fact: what it is, whethe
 
 ## Safe to repeat
 
-If `.increments/` already exists, read it, show what is missing or differs from detection, and offer only that, each shown first. The `Epic gate:` and `epics:` lines count as missing when absent, and are offered with the detected epic gate and the default `epics: check`. Never overwrite a line a person wrote. Never add `.increments/issues.md` unless issues were asked for.
+If `.increments/` already exists, read it, show what is missing or differs from detection, and offer only that, each shown first. The `Epic gate:` and `epics:` lines count as missing when absent, and are offered with the detected epic gate and the default `epics: check`; so does the `## Live` section, offered with its detected `how:` and `human gates:` lines. Never overwrite a line a person wrote. Never add `.increments/issues.md` unless issues were asked for.

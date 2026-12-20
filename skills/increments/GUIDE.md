@@ -22,6 +22,8 @@ For the whole method on one page with diagrams, open [the explainer](https://mke
 - **Merge card**: the card that asks you to merge a pull request. Nothing merges without your click.
 - **Increment**: one coherent piece of work: a goal and a few *epics*, each with a definition of done you can check.
 - **Default branch**: the repository's main line (`main` or `master`). Increments reads a repository's two files only from there.
+- **Live**: the change runs for real: in the real runtime, talking to the real services it uses (the model, mail, the tracker, the task runner, the host), on this machine or a host. Mocked tests, recorded answers, stand-in services, fixtures, a file read and a text search are not live.
+- **Verified**: a done item shown met by evidence named beside it: a test, a screenshot someone looked at, a read of the words, a review pass. A test or a read verifies; it is never a *live proof*.
 
 ## Before you start: once
 
@@ -61,12 +63,13 @@ This is the same for a brand-new repository and for an older one that never used
 3. **The setup looks at the repository and writes down what it finds:**
    - how tests run: a quick command each part of the work runs, and the whole gate that runs once at the end;
    - where docs live, which paths are code, and what every notable change must update;
-   - ports and dev servers, what a fresh copy needs once, and commands that must never run from a crewmate's copy (a deploy, say).
+   - ports and dev servers, what a fresh copy needs once, and commands that must never run from a crewmate's copy (a deploy, say);
+   - live: how the crew can run a change live here, and which live proofs only a person can give.
 
    If the repository already uses dmtix or streams, the setup copies their test, docs, port and deploy rules into the new files, so the two methods can run side by side.
    In a brand-new repository there is little to find, so most sections are left out. A section left out means the default (see the table in step 6).
 4. **It opens one pull request** with two files in a `.increments/` folder and one line in the repository's instructions file:
-   - `.increments/method.md`: how this repository plans, tests, documents, re-documents and reviews.
+   - `.increments/method.md`: how this repository plans, tests, documents, re-documents and reviews, and how a change runs live there.
    - `.increments/shared.md`: what a fresh copy needs, which ports it uses, what needs its own ports, what a crewmate must never run, other things only one may use at a time.
 
    The pull request explains every line: what it is, whether it was found or chosen, and why. It ends by asking whether anything is not how you want it.
@@ -84,6 +87,7 @@ This is the same for a brand-new repository and for an older one that never used
    | Review | `standard`: one independent review before every merge card |
    | Review → `epics:` | `check`: one check step after each epic or group of epics |
    | Testing → `Epic gate:` | the whole gate without its slow screen, picture or device steps |
+   | Live | the crew works out from the repository's instructions how to run a change live and which proofs only a person can give |
    | Spending | the first mate estimates each run and asks you to approve the amount before it starts |
    | the whole `shared.md` | the guard stays quiet: no port blocks, nothing blocked |
 
@@ -142,6 +146,7 @@ Before you see the result, a second crewmate reviews it on every increment run. 
 Each epic was already read by its own check, so this review reads everything but spends its depth where epics meet and on what the checks left open.
 
 If the repository's method file says `increments: careful`, the build also gets the careful review. The plan card shows it as the part's careful tick.
+Every plan names the live proofs it needs, and which of them are human gates: proofs only you can give, such as a production run or a sign-in. On a careful run, before its first edit, the run asks you once, on one card, to accept the human gates as known gaps, and keeps building while you decide. A test, a screenshot or a read can verify a done item; it is never a live proof.
 
 ### 5. Merge
 
