@@ -15,6 +15,8 @@ Modes:
   leak-check                 the working tree's tracked files (default): their
                              names, their lines, the strings inside binary
                              files and the targets of symlinks
+  leak-check --staged        the same over the content staged for the next commit,
+                             whatever the files on disk hold
   leak-check --range ARGS..  added lines, file names, binary blobs, messages
                              and identities of the commits `git rev-list ARGS`
                              names, plus any annotated tag among ARGS
@@ -237,6 +239,21 @@ def scan_tree(sc):
             scan_blob(sc, sc.show(path), path, f.read())
 
 
+def scan_index(sc):
+    for row in filter(None, git("ls-files", "-s", "-z", cwd=sc.root).split(b"\0")):
+        meta, _, name = row.partition(b"\t")
+        mode, sha = decode(meta).split()[:2]
+        path = decode(name)
+        sc.name("", path)
+        if mode == "160000":
+            continue
+        data = git("cat-file", "blob", sha, cwd=sc.root)
+        if mode == "120000":
+            sc.line(f"{sc.show(path)}: symlink target", path, decode(data))
+        else:
+            scan_blob(sc, sc.show(path), path, data)
+
+
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
@@ -349,6 +366,8 @@ def main(argv):
         sc = Scanner(root, load_deny())
         if not args or args == ["--tree"]:
             scan_tree(sc)
+        elif args == ["--staged"]:
+            scan_index(sc)
         elif args[0] == "--range" and len(args) > 1:
             scan_commits(sc, args[1:])
         elif args == ["--history"]:
@@ -358,7 +377,7 @@ def main(argv):
             for text in args[1:]:
                 sc.ref("name", text)
         else:
-            raise LeakError("usage: leak-check [--tree | --range <rev-list args> | --history | --name TEXT.. "
+            raise LeakError("usage: leak-check [--tree | --staged | --range <rev-list args> | --history | --name TEXT.. "
                             "| --entry PATH:LINE]")
     except LeakError as e:
         print(f"leak-check: ERROR: {e}", file=sys.stderr)

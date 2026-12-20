@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuse a commit whose staged content carries a leak, so that a leak never enters a commit that would have to be rewritten.
+top=$(git rev-parse --show-toplevel) || exit 1
+exec python3 -I "$top/scripts/leak-check" --staged
