@@ -7,6 +7,7 @@ usage: facts.py --repo <copy> <pull or merge request number | branch | commit> [
 import argparse, collections, datetime as dt, difflib, json, os, re, sys
 import xml.etree.ElementTree as ET
 from common import DIFF, VERSION, git, blob, bucket, placed, ranges, expand, rev, split_lines, listed
+from scan import CODE
 import dotnet, hosts, languages, setupfile
 
 LOGIC = ("backend", "frontend", "migration", "build", "instructions", "other")
@@ -168,7 +169,8 @@ def hunks(repo, base, head, f):
 # Only where indentation is known to change nothing. In Python, YAML, a Makefile and any language not named here,
 # moving a line in or out of a block changes what it does.
 FREE_INDENT = tuple("." + s for s in ("c", "h", "cpp", "cs", "cshtml", "razor", "java", "kt", "go", "rs", "swift", "php",
-                                      "js", "jsx", "mjs", "cjs", "ts", "tsx", "css", "scss", "less", "sql"))
+                                      "js", "jsx", "mjs", "cjs", "ts", "tsx", "css", "scss", "less", "sql",
+                                      "html", "htm", "xml", "csproj", "props", "targets", "resx", "json", "md", "txt"))
 
 
 def free_indent(path):
@@ -558,7 +560,7 @@ def collect(repo, target, rules, ends=None):
             gone = names(old) - names(new)
             removed_tests += [{"path": f["path"], "name": n} for n in sorted(gone)]
             # Test names can be told apart only in a language an add-on knows. Elsewhere any line gone counts.
-            if not lang.names(f["path"]) and not gone and (gone_old or f["status"] == "D"):
+            if re.search(CODE, f["path"]) and not lang.names(f["path"]) and not gone and (gone_old or f["status"] == "D"):
                 removed_tests.append({"path": f["path"], "name": "lines of %s" % f["path"].rsplit("/", 1)[-1]})
 
         for item in rules["checklist"]:
