@@ -476,7 +476,7 @@ def check_translation(repo, base, head, f, source):
             return False, "a text holds script"
         if set(URL.findall(value)) - set(URL.findall(old.get(key, before.get(key, "")))):
             return False, "a text gained a link"
-    return True, "every key is still there, with the same placeholders and tags, no script and no new link"
+    return True, "every key is still there with the same placeholders and tags, and no text gained a script or a link"
 
 
 def check_picture(repo, head, f):
@@ -509,7 +509,7 @@ def check_picture(repo, head, f):
         for value in values:
             if re.search(r"javascript:|@import|\\|url\(\s*[\"']?(?!#|data:image/)", value, re.I):
                 return False, "it holds script or a link"
-    return True, "no script and no link out"
+    return True, "it holds no script and no link out"
 
 
 # ---------- the rest of the facts ----------
@@ -654,7 +654,7 @@ def collect(repo, target, rules, ends=None):
         elif f["bucket"] == "assets":
             proofs[f["path"]] = check_picture(repo, head, f)
         elif f["bucket"] == "docs":
-            proofs[f["path"]] = (True, "documentation only; nothing runs it")
+            proofs[f["path"]] = (True, "it is documentation, which nothing runs")
         elif f["bucket"] == "generated" and f["path"] not in proofs:
             proofs[f["path"]] = (False, "no rule can prove this generated file")
     for f in files:
@@ -796,16 +796,17 @@ def radar(rules, facts):
             loosened = [c for c in facts["removed_conditions"] if key in c["areas"]]
             touched = logic(key, ("backend", "frontend"))
             put(key, "high" if loosened else "medium" if touched else "low",
-                "%d changed lines in %s code, %d removed or changed conditions there" % (touched, key, len(loosened)))
+                "%d changed lines in %s code, and %d removed or changed conditions there" % (touched, key, len(loosened)))
         else:
             back, front = logic(key, ("backend", "migration")), logic(key, ("frontend",))
             put(key, "high" if back >= a["high_from"] else "medium" if back or front else "low",
-                "%d lines of server code and %d of web page code in %s files" % (back, front, a["name"]))
+                "%d changed lines of server code and %d of web page code, in files about %s" % (back, front, a["name"]))
     own = sum(p["own_code"] for p in facts["programs"])
     shared = len(facts["programs"]) - own
     put("reach", "high" if own >= 4 else "medium" if len(facts["programs"]) >= 2 or facts["database"] else "low",
-        "%d deployed programs have changed code of their own and %d more contain a changed shared library%s"
-        % (own, shared, ", with a database change" if facts["database"] else ""))
+        "%d deployed %s changed code of %s own, and %d more %s a changed shared library%s"
+        % (own, "program has" if own == 1 else "programs have", "its" if own == 1 else "their", shared,
+           "uses" if shared == 1 else "use", ", and the database changes" if facts["database"] else ""))
     behaviour = total(("backend", "frontend"))
     put("behaviour", "high" if behaviour >= rules["limits"]["behaviour_high_lines"] else "medium" if behaviour else "low",
         "%d lines of server and web page code changed" % behaviour)
@@ -818,7 +819,8 @@ def radar(rules, facts):
          else "no known operation was found in the database change, so it may do more than add"
          if any(not d["adds_only"] for d in db)
          else "the database change only adds" if db else "no database change")
-        + (", and %s code changed, whose effects outlive a roll-back" % listed(lasting, "or") if external else ""))
+        + (". %s code changed, and rolling the change back would not undo what that code already did"
+           % listed(lasting, "or").capitalize() if external else ""))
     tests, server, web = total(("tests",)), total(("backend",)), total(("frontend",))
     # Where the server is C#, a JavaScript test can only be a test of web pages. Elsewhere the file name does not
     # say which side a test is for, so the tests are weighed against all the code together.
@@ -836,7 +838,7 @@ def radar(rules, facts):
     new_logic = sum(1 for f in files if f["status"] == "A" and f["bucket"] in ("backend", "frontend"))
     new_project = any(f["status"] == "A" and f["path"].endswith((".csproj", "package.json")) for f in files)
     put("newness", "high" if new_project else "medium" if new_logic >= 3 or any("CreateTable" in d["operations"] for d in db) else "low",
-        "%d new code files%s" % (new_logic, ", and a new project" if new_project else ""))
+        "%d new code %s%s" % (new_logic, "file" if new_logic == 1 else "files", ", and a new project" if new_project else ""))
     return out
 
 

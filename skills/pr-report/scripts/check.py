@@ -14,12 +14,13 @@ import hosts, setupfile
 LEVELS = ["low", "medium", "high"]
 GENERAL = {"reach": "Reach", "behaviour": "Behaviour", "undo": "Undo", "proof": "Proof", "newness": "Newness"}
 RULE_NAMES = {
-    "spacing": ("Spacing", "The line is blank, or only its spacing changed where spacing changes nothing"),
+    "spacing": ("Spacing", "Each line is blank, or only its spacing changed in a kind of file where spacing does not change "
+                           "what the code does"),
     "generated": ("Generated database files", "The migration model and the snapshot agree"),
-    "translations": ("Translations", "Keys, placeholders, script and links were compared"),
-    "assets": ("Icons", "Each icon was searched for script and outside links"),
+    "translations": ("Translations", "A script compared the keys, placeholders, scripts and links"),
+    "assets": ("Icons", "A script searched each icon for scripts and outside links"),
     "docs": ("Documentation", "Documentation only"),
-    "small": ("A small change", "Small, and away from sensitive areas"),
+    "small": ("A small change", "The change is small and stays away from the sensitive areas"),
 }
 
 
