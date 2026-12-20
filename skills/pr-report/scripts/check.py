@@ -162,15 +162,17 @@ def side_by_side(repo, change, f, r, taken):
     return rows
 
 
-def fingerprint(repo, change, files, lines):
-    """Changes when any line of a point changes, and not when code around it only shifts."""
+def fingerprint(repo, change, files, lines, exact=False):
+    """Changes when any line of a point changes, and not when code around it only shifts. Unless exact, a line that
+    is only indented differently counts as the same."""
     h, cache = hashlib.sha256(), {}
     for path, side, n in sorted(lines):
         f = files[path]
         if (path, side) not in cache:
             cache[path, side] = blob(repo, change["base"] if side == "old" else change["head"],
                                      f["old_path"] if side == "old" else path) or []
-        h.update(("%s|%s|%s\n" % (path, side, cache[path, side][n - 1].strip())).encode())
+        line = cache[path, side][n - 1]
+        h.update(("%s|%s|%s\n" % (path, side, line if exact else line.strip())).encode())
     return h.hexdigest()[:16]
 
 
@@ -213,7 +215,7 @@ def build(facts, judgement, repo, rules, first=None, second=None):
             raise Refused("%s points at %s lines %s-%s, which do not exist" % (where, path, start, end))
         url = host.link(sha, path, start, end)
         links.append({"url": url, "sha": sha, "path": path, "start": start, "end": end})
-        real.cited[url] = hashlib.sha256("\n".join(x.strip() for x in body[start - 1:end]).encode()).hexdigest()[:16]
+        real.cited[url] = hashlib.sha256("\n".join(body[start - 1:end]).encode()).hexdigest()[:16]
         shown = [cut(line, 110) for line in body[start - 1:min(end, start + 7)]]
         peek[url] = "%s, line %d\n%s%s" % (path.rsplit("/", 1)[-1], start, "\n".join(shown), "\n..." if end > start + 7 else "")
         return url
@@ -354,6 +356,7 @@ def build(facts, judgement, repo, rules, first=None, second=None):
                          if n in expand(files[path]["moved_new" if side == "new" else "moved_old"]))
         p["paths"] = sorted({path for path, _, _ in mine})
         p["fingerprint"] = fingerprint(repo, change, files, mine)
+        p["exact"] = fingerprint(repo, change, files, mine, exact=True)
         lead = max(p["paths"], key=lambda q: sum(x[0] == q for x in mine))
         p["key"] = [lead, function_name(files[lead], mine)]
         p["mine"] = mine
@@ -602,7 +605,9 @@ def build(facts, judgement, repo, rules, first=None, second=None):
         diff = host.diff_url(change["number"], f["path"]) if change["number"] else None
         shown_files[f["path"]] = dict(per_file.get(f["path"], {"close": 0, "skim": 0, "unread": 0}), url=url, diff=diff,
                                       gone=gone, added=f["added_n"], removed=f["removed_n"])
-    outside_model = {"fingerprint": fingerprint(repo, change, files, direct), "merges": outside["merges"], "lines": outside["lines"], "last_day": outside["last_day"],
+    outside_model = {"fingerprint": fingerprint(repo, change, files, direct),
+                     "exact": fingerprint(repo, change, files, direct, exact=True),
+                     "merges": outside["merges"], "lines": outside["lines"], "last_day": outside["last_day"],
                      "date": outside["date"], "files": sorted(((p, len(expand(rs))) for p, rs in outside["files"].items()),
                                                             key=lambda x: -x[1])}
     return {

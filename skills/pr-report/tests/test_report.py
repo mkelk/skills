@@ -707,9 +707,14 @@ class Answers(unittest.TestCase):
         self.repo.commit("other line", {NOTE: "Ovens.\nBake at seven.\n"})
         self.assertEqual(self.reopen(held, point, first), ["Settled. You can change your answer at any time."])
         self.assertEqual(self.reopen(doubt, doubted, settled), [""])
-        self.repo.commit("cited line", {NOTE: "Ovens are full.\nBake at seven.\n"})
-        self.assertEqual(self.reopen(held, point, first), ["This point changed since you answered. Decide again."])
-        self.assertEqual(self.reopen(doubt, doubted, settled), ["You doubted this before the lines changed."])
+        # Indentation alone can change what code does, in the cited lines and in the point's own.
+        for what, edit in (("the cited line", {NOTE: "    Ovens.\nBake at seven.\n"}),
+                           ("the point's line", {NOTE: "Ovens.\nBake at seven.\n", RECIPE: "    spelt\n"})):
+            with self.subTest(what):
+                self.repo.commit(what, edit)
+                self.assertEqual(self.reopen(held, point, first),
+                                 ["This point changed since you answered. Decide again."])
+                self.assertEqual(self.reopen(doubt, doubted, settled), ["You doubted this before the lines changed."])
 
     def test_the_ordinary_report_keeps_one_answer_under_a_renamed_point(self):
         # Intent: the report that is not asked from works as before: answering a renamed point again settles it.
