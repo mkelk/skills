@@ -17,8 +17,8 @@ report saves.
    depends on". Write whole sentences, titles included, never headline fragments.
 3. **Use everyday words, and explain a thing before you name it.** Write "a flag the shop puts on an order that
    arrived late (`LATE_REFUND_DUE`)". A code name goes in backticks after the plain words, and only where the person
-   needs it to find the code. File paths and line numbers belong in `proof`, not in the sentence. Keep code
-   names out of titles and questions.
+   needs it to find the code. File paths and line numbers belong in `proof`, not in the sentence. Keep code names
+   out of titles and questions.
 4. **Name the thing and state the finding.** Write the noun again rather than make the person look back for it: "the
    flag", not "that safeguard", and not "it" two sentences later. When you know the case, name it: "a guest who pays
    by bank transfer", not "some customers".
@@ -52,31 +52,31 @@ Read each sentence aloud before you write it into the file. Rewrite any sentence
 
 ## Examples
 
-These come from a made-up parcel shop. Each pair says the same thing.
+These come from a made-up parcel shop. Each pair is about the same finding.
 
-Opaque: "That check only runs after the first scan, so the case above slips through."
-Clear: "The shop weighs a parcel only when the courier first scans it. A parcel the courier never scans is never weighed,
-so the customer pays the weight they typed in."
+- Opaque: "That check only runs after the first scan, so the case above slips through."
+- Clear: "The shop weighs a parcel only when the courier first scans it. A parcel the courier never scans is never
+  weighed, so the customer pays for the weight they typed in."
 
-Opaque: "Refund issuance now depends on `delivery.lateBy` being positive, where the old code refunded unconditionally on
-complaint."
-Clear: "The shop now refunds a customer only when the parcel arrived late. Before, it refunded every customer who
-complained."
+- Opaque: "Refund issuance now depends on `delivery.lateBy` being positive, where the old code refunded unconditionally
+  on complaint."
+- Clear: "The shop now refunds a customer only when the parcel arrived late. Before, it refunded every customer who
+  complained."
 
-Opaque: "The remaining lines thread the quote through the controller into the response; a point covers what is
-persisted meanwhile."
-Clear: "The other lines only pass the price quote back to the checkout page. What the shop saves while the customer
-decides is a point of its own."
+- Opaque: "The remaining lines thread the quote through the controller into the response; a point covers what is
+  persisted meanwhile."
+- Clear: "The other lines only pass the price quote back to the checkout page. What the shop saves while the customer
+  decides is a point of its own."
 
-Opaque: "Imports of the new error, the weight table and the quote shape."
-Clear: "These lines only import the new error, the weight table and the shape of a price quote."
+- Opaque: "Imports of the new error, the weight table and the quote shape."
+- Clear: "These lines only import the new error, the weight table and the shape of a price quote."
 
-Opaque: "Courier holds are supported end to end, but only the courier double exercises them"
-Clear: "The courier's documentation allows a held parcel, and the tests try it only against a fake courier"
+- Opaque: "Courier holds are supported end to end, but only the courier double exercises them"
+- Clear: "The courier's documentation allows a held parcel, and the tests try it only against a fake courier"
 
-Opaque (a radar reason): "Reach is medium, as measured."
-Clear: "The checkout page and the courier service must go out together, or the page shows prices the service no longer
-gives."
+- Opaque, as a radar reason: "Reach is medium, as measured."
+- Clear: "The checkout page and the courier service must go out together, or the page shows prices the service no
+  longer gives."
 
-Opaque: "Is the fallback to the default carrier's SLA acceptable on the courier-timeout path?"
-Clear: "When the courier does not answer, should the shop still promise next-day delivery?"
+- Opaque: "Is the fallback to the default carrier's SLA acceptable on the courier-timeout path?"
+- Clear: "When the courier does not answer, should the shop still promise next-day delivery?"
