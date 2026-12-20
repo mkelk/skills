@@ -30,6 +30,10 @@ def folder(test):
     return path
 
 
+def head(repo):
+    return subprocess.run(["git", "-C", repo.path, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+
 def run(*args):
     return subprocess.run([sys.executable, os.path.join(SCRIPTS, "facts.py"), *args], capture_output=True, text=True)
 
@@ -87,8 +91,11 @@ class Finding(unittest.TestCase):
         self.assertEqual(facts.collect(repo.path, "change", github)["change"]["issues"], [7])
         repo.git("checkout", "-q", "master")
         repo.commit("Close later, for #9 (#412)", {"Bakery/hours.py": "late\n"})
-        sha = subprocess.run(["git", "-C", repo.path, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-        self.assertEqual(facts.collect(repo.path, sha, github)["change"]["issues"], [9])
+        repo.git("commit", "-q", "--amend", "--no-edit", GIT_COMMITTER_EMAIL="noreply@github.com")
+        self.assertEqual(facts.collect(repo.path, head(repo), github)["change"]["issues"], [9])
+        # Pushed by a person, the same kind of title ends with the issue it answers.
+        repo.commit("Print the oven timer on the ticket (#57)", {"Bakery/ticket.py": "timer\n"})
+        self.assertEqual(facts.collect(repo.path, head(repo), github)["change"]["issues"], [57])
 
     def test_a_number_that_cannot_be_found_says_what_to_give_instead(self):
         # Intent: when history cannot tell where a change began, the person is asked for both commits.

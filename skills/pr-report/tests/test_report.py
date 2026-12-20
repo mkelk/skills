@@ -25,11 +25,12 @@ class Repo:
         test.addCleanup(shutil.rmtree, self.path)
         self.git("init", "-q", "-b", "master")
 
-    def git(self, *args):
+    def git(self, *args, **names):
         # No settings or names from whoever runs the tests.
         env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
                    GIT_AUTHOR_NAME="Dev", GIT_AUTHOR_EMAIL="dev@example.com",
                    GIT_COMMITTER_NAME="Dev", GIT_COMMITTER_EMAIL="dev@example.com")
+        env.update(names)
         subprocess.run(["git", "-C", self.path, *args], check=True, capture_output=True, env=env)
 
     def commit(self, message, files):

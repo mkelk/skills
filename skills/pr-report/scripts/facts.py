@@ -630,7 +630,11 @@ def collect(repo, target, rules, ends=None):
         # The pull request's own number is written the way an issue is.
         issues.discard(number)
         if merge:
-            own = re.search(r"^Merge pull request #(\d+) |\(#(\d+)\)$", git(repo, "log", "-1", "--format=%s", head).strip())
+            committer, _, title = git(repo, "log", "-1", "--format=%ce%x09%s", head).strip().partition("\t")
+            # Many projects end their own titles with an issue's number. Only on a commit GitHub made itself does the
+            # closing number name the pull request.
+            squashed = r"|\(#(\d+)\)$" if committer == "noreply@github.com" else ""
+            own = re.search(r"^Merge pull request #(\d+) " + squashed, title)
             issues -= {int(x) for x in own.groups() if x} if own else set()
     subject = git(repo, "log", "-1", "--format=%s", head).strip()
     info = {
