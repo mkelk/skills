@@ -128,4 +128,6 @@ Plain text only (backticks for code names). No other keys are accepted.
   60, checklist answer and notes 500 characters.
 
 A second report on the same change, in the same work folder, keeps each point's number, marks each place same, changed
-or new, and keeps the person's answers except where the lines behind them changed.
+or new, and keeps the person's answers except where the lines behind them changed. On the page the person asks
+from, a change to what a point says, shows as proof or offers as answers opens it again too. A "no" or "not known
+yet" stays listed when its point is gone or has another title.

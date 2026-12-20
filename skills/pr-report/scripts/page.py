@@ -149,10 +149,18 @@ def first_of(values, limit):
 
 # ---------- the points a person settles ----------
 
-def answers(options):
-    return '<div class="answers" role="group">%s</div>' % "".join(
-        '<button type="button" data-effect="%s" data-record="%s" aria-pressed="false"><i aria-hidden="true"></i>'
-        '<span>%s</span></button>' % (e(o["effect"]), e(o["record"]), t(o["label"])) for o in options)
+def answers(ident, fp, options):
+    """Real radio buttons under Lavish's tag, which keeps what is ticked when the page is loaded anew."""
+    return '<div class="answers" role="radiogroup" data-lavish-question="%s %s">%s</div>' % (e(ident), e(fp), "".join(
+        '<label><input type="radio" name="a-%s" value="%d" data-effect="%s" data-record="%s"><i aria-hidden="true"></i>'
+        '<span>%s</span></label>' % (e(ident), i, e(o["effect"]), e(o["record"]), t(o["label"]))
+        for i, o in enumerate(options)))
+
+
+def stamp(ask, fp, *said):
+    """What an answer is tied to. On the page Claude can be asked from, the reading changes under an open page,
+    so an answer is tied to what the point said as well as to its lines."""
+    return hashlib.sha256(json.dumps([fp, *said]).encode()).hexdigest()[:16] if ask else fp
 
 
 def option(effect, label, record):
@@ -179,7 +187,7 @@ def points(m):
             notes.append("%s of these lines only moved here unchanged." % n(p["moved"]))
         detail = "".join(code_view(b, m["files"]) for b in p["code"]) + cut_note(p) + '<p class="links">%s</p>' % " · ".join(
             a(x["url"], x["label"]) for x in p["links"])
-        out.append({"id": "p%d" % p["id"], "fp": p["fingerprint"], "title": p["title"], "tags": p["tags"],
+        out.append({"id": "p%d" % p["id"], "fp": p["fingerprint"], "exact": p["exact"], "title": p["title"], "tags": p["tags"],
                     "meta": meta, "text": p["text"], "answer": p["answer"], "proof": p["proof"], "warn": notes,
                     "question": p["question"], "options": p["options"], "detail": detail, "show": "Show the lines"})
     version = m["change"]["head"][:16]
@@ -214,7 +222,7 @@ def points(m):
                 "detail": "", "show": ""})
     o = m["outside"]
     if o["lines"]:
-        out.append({"id": "outside", "fp": o["fingerprint"],
+        out.append({"id": "outside", "fp": o["fingerprint"], "exact": o["exact"],
                     "title": "Lines that no smaller %s covered" % noun, "tags": [],
                     "meta": [("From the history", "Worked out from which commits arrived through smaller %ss." % noun)],
                     "text": "This change was built from %s. %s of its added lines came in outside "
@@ -237,21 +245,23 @@ def points(m):
     return out
 
 
-def point_html(number, x):
+def point_html(number, x, ask):
     tags = "".join('<span class="tag">%s</span>' % e(v) for v in x["tags"])
     claude = ""
     if x["answer"]:
         claude = '<p class="claude"><b>What Claude found:</b> %s %s</p>' % (t(x["answer"]), backed(x["proof"]))
+    fp = stamp(ask, x["fp"], x["title"], x["text"], x["answer"], x["question"], x["options"], x["warn"],
+               [p["at"] for p in x["proof"]], x.get("exact"))
     return ('<article class="pt" id="%s" data-fp="%s" data-title="%s"><div class="k">Point %d · %s</div>'
             '<h3>%s</h3>%s<p>%s%s</p>%s%s%s<p class="q">%s</p>%s'
             '<label class="notelab">Note (optional)<textarea class="memo" rows="2"></textarea></label>'
             '<p class="state" aria-live="polite"></p><div class="nav"><button type="button" data-step="-1">Back</button>'
             '<button type="button" data-step="1">Next point</button></div></article>') % (
-        e(x["id"]), e(x["fp"]), e(x["title"]), number, " · ".join(hint(*v) for v in x["meta"]), t(x["title"]),
+        e(x["id"]), e(fp), e(x["title"]), number, " · ".join(hint(*v) for v in x["meta"]), t(x["title"]),
         '<div class="tags">%s</div>' % tags if tags else "", t(x["text"]),
         "" if x["answer"] or x["id"] in ("look", "outside", "tests") else " " + backed(x["proof"]), claude,
         "".join('<p class="warn">%s</p>' % e(w) for w in x["warn"]),
-        fold(x["show"], x["detail"]) if x["detail"] else "", t(x["question"]), answers(x["options"]))
+        fold(x["show"], x["detail"]) if x["detail"] else "", t(x["question"]), answers(x["id"], fp, x["options"]))
 
 
 # ---------- drawings ----------
@@ -390,7 +400,7 @@ def map_svg(parts, arrows, asked):
 
 # ---------- the page ----------
 
-def body(m):
+def body(m, ask=False):
     asked = points(m)
     # Boxes on the map carry the numbers the developer sees; a settled place has no number there.
     numbers = m["numbers"]
@@ -409,7 +419,9 @@ def body(m):
     meta.append("version <code>%s</code>" % e(c["head"][:10]))
     meta.append("report skill %s, setup <code>%s</code> (%s)" % (e(m["setup"]["skill"]), e(m["setup"]["version"]),
                                                                 e(m["setup"]["origin"])))
-    out = ['<header><div class="meta">%s</div><h1>%s</h1><p class="note">%s</p>' % (" · ".join(meta), t(m["title"]), t(m["summary"])),
+    carrier = "".join('<textarea name="k%d"></textarea>' % i for i in range(40))
+    out = ['<div id="kept" hidden data-lavish-question="kept answers">%s</div>' % carrier] if ask else []
+    out += ['<header><div class="meta">%s</div><h1>%s</h1><p class="note">%s</p>' % (" · ".join(meta), t(m["title"]), t(m["summary"])),
            '<div class="banner">Made from code history alone. <b>Not seen:</b> the description, review comments, approvals, '
            'pipeline results, issue texts or the screens running, and no test was run. Scripts count the lines and check the '
            'links; the points, the answers and the explanations are Claude\'s judgement.%s%s</div></header>'
@@ -434,24 +446,30 @@ def body(m):
                   'The points still need your answer.</p>' % (e(m["small"]["reason"]), " No test changed with it." if m["untested"] else "")
                   if m["whole"] else '<p class="warn">Not called fine to approve unread: %s.</p>' % e("; ".join(m["gates"]))
                   if m["gates"] and m["small"]["ok"] else ""))
-    out.append('<div class="work"><section id="points">%s</section>' % "".join(point_html(numbers[x["id"]], x) for x in asked))
+    out.append('<div class="work"><section id="points">%s</section>' % "".join(point_html(numbers[x["id"]], x, ask) for x in asked))
     out.append('<section id="earlier" hidden><h2>Answers from an earlier report with no point here</h2><p class="sub">They stay '
                'open until you say each is dealt with.</p><ul class="settled"></ul></section>')
-    out.append('<section><h2>Your record</h2><p class="sub">What you have answered, on version <code>%s</code>. It stays in this '
-               'browser and is sent nowhere. Select the text to keep or share it.</p><pre id="record">Nothing answered yet.</pre>'
-               '<button type="button" id="reset">Start over</button></section></div></div>' % e(c["head"][:10]))
+    stays = ("in this browser tab, which forgets it when closed, and is sent nowhere unless you send it yourself. "
+             "Select the text to keep or share it" if ask else
+             "in this browser and is sent nowhere. Select the text to keep or share it")
+    out.append('<section><h2>Your record</h2><p class="sub">What you have answered, on version <code>%s</code>. It stays '
+               '%s.</p><pre id="record">Nothing answered yet.</pre>'
+               '<button type="button" id="reset">Start over</button></section></div></div>' % (e(c["head"][:10]), stays))
 
     if settled:
         rows = []
         for p in settled:
             detail = "".join(code_view(b, m["files"]) for b in p["code"]) + cut_note(p)
+            fp = stamp(ask, p["fingerprint"], p["title"], p["text"], p["answer"], [x["at"] for x in p["proof"]], p["exact"])
             rows.append('<li class="st" id="p%d" data-fp="%s" data-title="%s"><h3>%s</h3><p class="meta">%s</p><p>%s</p>'
                         '<p class="claude"><b>Claude\'s answer:</b> %s %s</p>%s'
-                        '<p class="state" aria-live="polite"></p><label class="doubt"><input type="checkbox"> I doubt this, keep it open</label></li>'
-                        % (p["id"], e(p["fingerprint"]), e(p["title"]), t(p["title"]),
+                        '<p class="state" aria-live="polite"></p><label class="doubt" data-lavish-question="p%d %s">'
+                        '<input type="checkbox" name="doubt-p%d"> I doubt this, keep it open</label></li>'
+                        % (p["id"], e(fp), e(p["title"]), t(p["title"]),
                            " · ".join(e(v) for v in [plural(p["covered"], "line")] + ([FOUND[p["found"]]] if p["found"] else [])
                                       + ([p["since"]] if p["since"] else [])),
-                           t(p["text"]), t(p["answer"]), backed(p["proof"]), fold("Show the lines", detail)))
+                           t(p["text"]), t(p["answer"]), backed(p["proof"]), fold("Show the lines", detail),
+                           p["id"], e(fp), p["id"]))
         out.append('<section><h2>Settled by Claude, with proof</h2><p class="sub">These do not count against the colour unless you '
                    'doubt one. The proof is a link to read; no test was run.</p><ul class="settled">%s</ul></section>' % "".join(rows))
 
@@ -719,7 +737,9 @@ def remember(model, work):
                    "boxes": boxes, "arrows": lines}, f)
 
 
-def render(model):
+def render(model, ask=False):
+    """The page. ask is the copy Claude can be asked from: Lavish serves it and adds its own script, which the
+    page's policy has to let in. The other page lets no script in but its own."""
     with open(os.path.join(HERE, "template.html"), encoding="utf-8") as f:
         template = f.read()
     with open(os.path.join(HERE, "page.js"), encoding="utf-8") as f:
@@ -727,9 +747,14 @@ def render(model):
     c = model["change"]
     title = "%s: can it be approved?" % model["label"]
     parts = {"HASH": base64.b64encode(hashlib.sha256(script.encode()).digest()).decode(),
-             "TITLE": e(title), "BODY": body(model), "SCRIPT": script}
+             "MORE": " 'self'" if ask else "", "TITLE": e(title), "BODY": body(model, ask), "SCRIPT": script}
     # One pass, so text that happens to look like a marker is never filled in.
-    return re.sub(r"@@(HASH|TITLE|BODY|SCRIPT)@@", lambda x: parts[x.group(1)], template)
+    return re.sub(r"@@(HASH|MORE|TITLE|BODY|SCRIPT)@@", lambda x: parts[x.group(1)], template)
+
+
+def asking_copy(work):
+    """In a folder of its own, because Lavish serves whatever lies beside the page it opens."""
+    return os.path.join(os.path.abspath(work), "ask", "report.html")
 
 
 def main():
@@ -746,6 +771,13 @@ def main():
     remember(model, args.work)
     with open(out, "w", encoding="utf-8") as f:
         f.write(render(model))
+    ask = asking_copy(args.work)
+    if model["lavish"]:
+        os.makedirs(os.path.dirname(ask), exist_ok=True)
+        with open(ask, "w", encoding="utf-8") as f:
+            f.write(render(model, ask=True))
+    elif os.path.exists(ask):
+        os.remove(ask)
     kinds = [x["kind"] for x in model["places"]]
     print("%s\n%d points from places (%d likely faults), %d settled by Claude. Lines: %d in places, %d skim, %d unread."
           % (os.path.abspath(out), len(kinds) - kinds.count("settled"), kinds.count("fault"), kinds.count("settled"),
