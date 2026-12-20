@@ -827,7 +827,9 @@ def digest(facts, rules):
     o = facts["outside"]
     out.append("\n## Added lines that passed no smaller merge request (%d; %d of them on %s)" % (o["lines"], o["last_day"], o["date"]))
     out += ["- %s: %s" % (p, ", ".join("%d-%d" % tuple(r) for r in rs)) for p, rs in o["files"].items()] or ["- none"]
-    out.append("\n## Test names gone, or lines taken out of test files")
+    # A language with an add-on lists only names, so the heading there stays as narrow as the list.
+    lost = any(t["name"].startswith("lines of ") for t in facts["removed_tests"])
+    out.append("\n## Test names gone" + (", or lines taken out of test files" if lost else ""))
     out += ["- %s: %s" % (t["path"], t["name"]) for t in facts["removed_tests"]] or ["- none"]
     out.append("\n## Test files")
     out += ["- %s +%d -%d" % (f["path"], f["added_n"], f["removed_n"]) for f in facts["files"] if f["bucket"] == "tests"] or ["- none"]
