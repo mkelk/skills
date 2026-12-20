@@ -20,8 +20,8 @@ Give a fresh agent only this section, the work folder and the repository path.
 > ```
 >
 > Write for a developer who has not read the change. Make each `title` one whole sentence that starts with who does
-> what, in everyday words, such as "The shop charges a guest twice when the courier answers late". Write `what` as short, whole
-> sentences: what goes wrong, for whom and when. Put a code name in backticks only after the plain words.
+> what, in everyday words, such as "The shop charges a guest twice when the courier answers late". Write `what` as
+> short, whole sentences: what goes wrong, for whom and when. Put a code name in backticks only after the plain words.
 >
 > `start` and `end` must take in changed lines. Claim only what you saw in the code. When the file is written, reply
 > only that it is: whoever started you has not formed their own list yet, so say nothing about what you found.
