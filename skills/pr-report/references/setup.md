@@ -17,7 +17,8 @@ Read, do not ask. Say what you found and where.
 ## 2. Ask what the repository cannot show
 
 Ask these a few at a time, in words like the ones here, each with what you found and your proposal. The person should
-be able to answer at a glance: name things as they would, not by path or field name. Follow the answers.
+be able to answer at a glance: name things as they would, not by path or field name. Write every ask and the closing
+summary by `references/writing.md`. Follow the answers.
 
 | Ask | Answers to offer |
 |---|---|

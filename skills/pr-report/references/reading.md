@@ -19,6 +19,10 @@ Give a fresh agent only this section, the work folder and the repository path.
 >                "path": "as in candidates.md", "side": "new", "start": 10, "end": 40}]}
 > ```
 >
+> Write for a developer who has not read the change. Make each `title` one whole sentence that starts with who does
+> what, in everyday words, such as "The shop charges a guest twice when the courier answers late". Write `what` as short, whole
+> sentences: what goes wrong, for whom and when. Put a code name in backticks only after the plain words.
+>
 > `start` and `end` must take in changed lines. Claim only what you saw in the code. When the file is written, reply
 > only that it is: whoever started you has not formed their own list yet, so say nothing about what you found.
 
@@ -62,7 +66,9 @@ appear) and a `record` sentence: for red a task for the author, for open whom to
 effect in the label. A checklist item you flag belongs in the `checklist` list of the place that covers it; one that
 no place covers becomes a point of its own.
 
-Plain text only (backticks for code names). No other keys are accepted.
+Write every text by `references/writing.md`: whole sentences that start with who does what, the finding stated
+outright, and code names only after the plain words. Plain text only (backticks for code names). No other keys are
+accepted.
 
 ```json
 {
@@ -117,7 +123,8 @@ Plain text only (backticks for code names). No other keys are accepted.
   For a class or interface, name every member added, removed or changed. Two functions cannot share a sentence.
 - `skim` lists ranges a rule let through that a person should still see. Nothing moves the other way.
 - `radar`: the directions are the ids of the setup's sensitive areas, then `reach`, `behaviour`, `undo`, `proof` and
-  `newness`. Give a `why` for each; a `level` only to raise the measured one.
+  `newness`. Give a `why` for each, saying what the level means in this change. The page already shows the
+  measurement. Give a `level` only to raise the measured one.
 - `asked` needs a row for every issue number `candidates.md` names, described from the code.
 - `proof` cells are `tested`, `refused`, `none` or `na`. Columns come from the setup's `user_types`; leave `proof` out
   when the change does not depend on the kind of user.
