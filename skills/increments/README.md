@@ -51,7 +51,7 @@ Dropped: the tk tracker, ticks and waves, retros and the learnings file, a tag p
 
 ## A third, optional file: issues
 
-`.increments/issues.md` switches shared issue rules on in a repo (the `increment-issues` skill): its tracker, kinds and labels, areas, parked and owner flags, claim command, task-line shape, anything filed only through a command, old codes. The shared rules (two kinds, look first, the five report headings, claim before work, release, "Landed in" on close, no secrets) live once in the runbook. Side findings a crewmate notices go to Infinitary's Backlog for the first mate to sort and reach a repo's issues only when the captain asks. An approved plan names the ready issues it takes, the run claims them first, and Infinitary's own outside-work step closes them after the merge.
+`.increments/issues.md` switches shared issue rules on in a repo (the `increment-issues` skill): its tracker, kinds and labels, areas, parked and owner flags, claim command, task-line shape, anything filed only through a command, old codes. The shared rules (two kinds, look first, the five report headings, claim before work, release, "Landed in" on close, no secrets) live once in the runbook. Side findings a crewmate notices go to Infinitary's Backlog for the first mate to sort and reach a repo's issues only when the captain asks. An approved plan names the ready issues it takes, the run claims them first (its claim comment ends with the line `<!-- infinitary-run: <run id> -->`, so a repo's own claim check can tell a run's claim), and Infinitary's own outside-work step closes them after the merge.
 
 ## A repo's two files
 
