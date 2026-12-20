@@ -19,7 +19,7 @@ If it does not start, give the person the ordinary report's path and answer in t
 
 `wait` stays quiet until the person sends something. Leave it running, in the background if your harness will wake
 you when it ends. If the person ended the session in the browser, do not reopen it unasked. The setup file is read
-again before each `open`, `wait` and `say`; `end` works also after it has switched asking off.
+again before each `open`, `wait` and `say`; `end` works also after it has switched asking off, and starts nothing.
 
 ## When the person asks
 

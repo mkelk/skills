@@ -2,7 +2,7 @@
 
 Run: python3 -m unittest discover -s skills/pr-report/tests
 """
-import json, os, re, shutil, socket, subprocess, sys, tempfile, unittest, urllib.error, urllib.request
+import contextlib, io, json, os, re, shutil, socket, subprocess, sys, tempfile, unittest, urllib.error, urllib.request
 from unittest import mock
 
 from test_report import HERE, SCRIPTS, SHOP, judgement, till_change
@@ -108,15 +108,17 @@ class Running(unittest.TestCase):
         self.home = folder(self)
         self.env = ask.settings(dict(os.environ, HOME=self.home, PR_REPORT_ASK_PORT=free_port(),
                                      npm_config_cache=cache, npm_config_offline="true"))
-        self.page = os.path.join(folder(self), "report.html")
+        self.work = folder(self)
+        self.page = page.asking_copy(self.work)
+        os.makedirs(os.path.dirname(self.page))
         with open(self.page, "w", encoding="utf-8") as f:
             f.write("<!doctype html><title>Oven rota</title><body><p>Rye on Mondays.</p></body>")
-        self.addCleanup(ask.lavish, ["stop"], self.env)
+        self.addCleanup(lambda: ask.lavish(["stop"], ask.noted(self.env)))
 
     def opened(self):
         """The page opened as ask.py opens it; returns where its server is and the session's key."""
-        ask.server(self.env)
-        r = ask.lavish([self.page, "--no-open"], self.env)
+        self.mine = ask.server(self.env)
+        r = ask.lavish([self.page, "--no-open"], self.mine)
         self.assertEqual(r.returncode, 0, r.stdout)
         site = ask.site(self.env)
         return site, re.search(re.escape(site) + r"/session/([0-9a-f]+)", r.stdout).group(1)
@@ -145,15 +147,47 @@ class Running(unittest.TestCase):
         # Intent: the pinned version, this computer only, no usage counts and no publishing hold for the server
         # that gets the report, not only for the command that reaches it.
         other = dict(self.env, LAVISH_AXI_HTML_APP_API_URL="http://127.0.0.1:8")
-        started = subprocess.Popen(ask.command(["server", "--port", other["LAVISH_AXI_PORT"]], self.env), env=other,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.addCleanup(started.wait, 30)
-        before = ask.wait_for(self.env, True, 30)["process_id"]
+        before = self.stray(other)["process_id"]
         ask.server(self.env)
         after = ask.health(self.env)["process_id"]
         self.assertNotEqual(after, before)
         ask.server(self.env)
         self.assertEqual(ask.health(self.env)["process_id"], after)
+
+    def stray(self, env, *more):
+        """A Lavish server started by hand on the launcher's port."""
+        line = ask.command(["server", "--port", env["LAVISH_AXI_PORT"], *more], self.env)
+        started = subprocess.Popen(line, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(started.wait, 30)
+        self.addCleanup(ask.lavish, ["stop"], dict(self.env, LAVISH_AXI_STATE_DIR=env["LAVISH_AXI_STATE_DIR"]))
+        return ask.wait_for(env, True, 30)
+
+    def test_a_server_asked_to_serve_another_address_is_replaced(self):
+        # Intent: serve only to this computer, also an address the server has not got yet.
+        mine = ask.server(self.env)
+        ask.lavish(["stop"], mine)
+        self.stray(mine, "--also-listen", "elsewhere.invalid")
+        ask.server(self.env)
+        self.assertEqual(ask.health(self.env)["requested_hosts"], ["127.0.0.1"])
+
+    def test_a_server_that_takes_the_port_first_is_not_taken_for_the_one_started(self):
+        # Intent: the report goes only to a server with this launcher's settings.
+        stray = dict(self.env, LAVISH_AXI_HTML_APP_API_URL="http://127.0.0.1:8")
+        start = subprocess.Popen
+        def stand_in(line, **kwargs):
+            popen.stop()
+            self.stray(stray)
+            return start(["true"])
+        popen = mock.patch.object(ask.subprocess, "Popen", stand_in)
+        popen.start()
+        self.addCleanup(mock.patch.stopall)
+        with self.assertRaisesRegex(SystemExit, "not the one this skill started"):
+            ask.server(self.env)
+
+    def test_ending_starts_nothing(self):
+        # Intent: off unless the setup file says yes; tidying up after it never starts Lavish.
+        self.assertIn("no session to end", ask.end(self.page, self.env))
+        self.assertIsNone(ask.health(self.env))
 
     def test_a_question_reaches_claude_without_the_pages_snapshot(self):
         # Intent: the person's question and what they marked reach Claude, not the rest of the page, which holds
@@ -166,7 +200,7 @@ class Running(unittest.TestCase):
                                  "text": "Rye on Mondays."}],
                     "domSnapshot": 'uid=1 RootWebArea\n  uid=2 StaticText "You left the flour order open"',
                     "endSession": end})
-                told = ask.passed_on(ask.lavish(["poll", self.page], self.env).stdout)
+                told = ask.passed_on(ask.lavish(["poll", self.page], self.mine).stdout)
                 self.assertIn("Is rye baked on Mondays?", told)
                 self.assertIn("Rye on Mondays.", told)
                 self.assertNotIn("flour order", told)
@@ -174,12 +208,19 @@ class Running(unittest.TestCase):
 
     def test_the_session_can_be_ended_after_its_page_was_removed(self):
         # Intent: switching asking off removes the page; the session opened before can still be ended.
-        self.opened()
+        site, key = self.opened()
         os.remove(self.page)
-        r = ask.end(self.page, self.env)
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertIn("ended", r.stdout)
+        self.assertEqual(ask.end(self.page, self.env), "session: ended")
         self.assertFalse(os.path.exists(self.page))
+        # The next report of this work folder still opens without being asked to reopen.
+        with open(self.page, "w", encoding="utf-8") as f:
+            f.write("<!doctype html><title>Oven rota</title><body><p>Rye on Fridays.</p></body>")
+        said = io.StringIO()
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(ask, "switched_on", return_value=True), \
+                contextlib.redirect_stdout(said):
+            self.assertEqual(ask.main(["open", self.work, "--no-open"]), 0)
+        self.assertIn("status: opened", said.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

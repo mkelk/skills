@@ -8,7 +8,7 @@ usage: ask.py open <work folder> [--reopen] [--no-open]   open the page in the b
        ask.py end <work folder>                            end the session
        ask.py stop                                         stop the server
 """
-import argparse, json, os, shutil, subprocess, sys, time, urllib.request
+import argparse, hashlib, json, os, secrets, shutil, subprocess, sys, time, urllib.request
 from page import asking_copy
 import setupfile
 
@@ -69,37 +69,58 @@ def wait_for(env, up, seconds):
     raise SystemExit("Lavish was not started: its server on %s did not %s." % (site(env), "start" if up else "stop"))
 
 
+def fits(found, folder):
+    """Whether a server's own report of itself is the one asked for. An address it was asked to serve counts
+    also while it has not got it yet."""
+    return (found.get("app") == "lavish-axi" and found.get("version") == VERSION
+            and os.path.realpath(str(found.get("state_dir"))) == folder
+            and found.get("hosts") == ["127.0.0.1"] and found.get("requested_hosts") == ["127.0.0.1"])
+
+
+def noted(env):
+    """The environment with the folder of the server this launcher last started, if it has started one. Lavish
+    takes a server for its own by that folder."""
+    root = os.path.realpath(env["LAVISH_AXI_STATE_DIR"])
+    try:
+        with open(os.path.join(root, "server-folder"), encoding="utf-8") as f:
+            return dict(env, LAVISH_AXI_STATE_DIR=os.path.join(root, os.path.basename(f.read())))
+    except OSError:
+        return env
+
+
 def server(env):
-    """Makes sure the server that gets the report is one this launcher started. A running server does not say
-    what it does with usage counts or publishing, and Lavish adopts one that is as new as it is or newer. So only
-    the process noted here when this launcher started it is used; any other on its folder is replaced."""
-    folder = os.path.realpath(env["LAVISH_AXI_STATE_DIR"])
-    note = os.path.join(folder, "server-started-here")
-
-    def fits(found):
-        return (found.get("app") == "lavish-axi" and found.get("version") == VERSION
-                and found.get("hosts") == ["127.0.0.1"])
-
+    """Makes sure the server that gets the report is one this launcher started, and returns the environment that
+    reaches it. A running server does not say what it does with usage counts or publishing, and Lavish adopts one
+    that is as new as it is or newer. So each start gives the server a folder name that nothing else has been
+    given: the server that answers with that name is the process started here, and any other is replaced."""
+    root = os.path.realpath(env["LAVISH_AXI_STATE_DIR"])
+    last = noted(env)
     found = health(env)
     if found:
-        if os.path.realpath(str(found.get("state_dir"))) != folder:
+        served = os.path.realpath(str(found.get("state_dir")))
+        if served != root and os.path.dirname(served) != root:
             raise SystemExit("Lavish was not started: something else is serving on %s." % site(env))
-        if fits(found) and os.path.isfile(note):
-            with open(note, encoding="utf-8") as f:
-                if f.read() == found.get("process_id"):
-                    return
+        if served != root and fits(found, last["LAVISH_AXI_STATE_DIR"]):
+            return last
         LOCAL.open(urllib.request.Request(site(env) + "/shutdown", data=b"{}",
                                           headers={"Content-Type": "application/json"}), timeout=5).close()
         wait_for(env, False, 10)
-    subprocess.Popen(command(["server", "--port", env["LAVISH_AXI_PORT"]], env), env=env, cwd=folder,
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True)
+    folder = os.path.join(root, "server-" + secrets.token_hex(8))
+    line = command(["server", "--port", env["LAVISH_AXI_PORT"]], env)
+    # The sessions of the last server go on under the new name.
+    if last is not env and os.path.isdir(last["LAVISH_AXI_STATE_DIR"]):
+        os.rename(last["LAVISH_AXI_STATE_DIR"], folder)
+    else:
+        os.makedirs(folder)
+    with open(os.path.join(root, "server-folder"), "w", encoding="utf-8") as f:
+        f.write(os.path.basename(folder))
+    mine = dict(env, LAVISH_AXI_STATE_DIR=folder)
+    subprocess.Popen(line, env=mine, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
     # The first start may have to fetch Lavish.
-    found = wait_for(env, True, 120)
-    if not fits(found):
-        raise SystemExit("Lavish was not started: the server on %s is not the one this skill needs." % site(env))
-    with open(note, "w", encoding="utf-8") as f:
-        f.write(found["process_id"])
+    if not fits(wait_for(env, True, 120), folder):
+        raise SystemExit("Lavish was not started: the server on %s is not the one this skill started." % site(env))
+    return mine
 
 
 def command(args, env):
@@ -133,19 +154,36 @@ def passed_on(text):
     return "\n".join(out)
 
 
+def reopen_note(copy):
+    return os.path.join(os.path.dirname(os.path.dirname(copy)), "ask-ended-without-page")
+
+
+def post(env, path, body):
+    with LOCAL.open(urllib.request.Request(site(env) + path, data=json.dumps(body).encode(),
+                                           headers={"Content-Type": "application/json"}), timeout=10) as r:
+        return "session: %s" % json.load(r).get("status", "ended")
+
+
 def end(copy, env):
-    """Ends a report's session, also after page.py removed the page: Lavish knows a session by a file that is there."""
-    if not os.path.isdir(os.path.dirname(copy)):
-        raise SystemExit("There is no page to ask from here, so there is no session to end.")
-    gone = not os.path.exists(copy)
-    if gone:
-        open(copy, "w").close()
-    try:
-        server(env)
-        return lavish(["end", copy], env)
-    finally:
-        if gone:
-            os.remove(copy)
+    """Ends a report's session on the server this launcher runs, also after page.py removed the page. It starts
+    nothing: with no such server running, no page is open."""
+    mine = noted(env)
+    found = health(env)
+    if not (found and mine is not env and fits(found, mine["LAVISH_AXI_STATE_DIR"])):
+        return "Lavish is not running for this report, so there is no session to end."
+    real = os.path.realpath(copy)
+    if os.path.isfile(real):
+        return post(env, "/api/end", {"file": real})
+    # Lavish finds a session by name only while its file is there; its own key for it works without.
+    key = hashlib.sha256(real.encode()).hexdigest()[:16]
+    with open(os.path.join(mine["LAVISH_AXI_STATE_DIR"], "state.json"), encoding="utf-8") as f:
+        session = json.load(f)["sessions"].get(key)
+    if not session or session.get("status") == "ended":
+        return "There is no open session for this report."
+    # Ended by key, Lavish counts it as ended by the person and will not open it again unasked.
+    with open(reopen_note(copy), "w", encoding="utf-8"):
+        pass
+    return post(env, "/api/%s/end" % key, {})
 
 
 def main(argv=None):
@@ -159,7 +197,7 @@ def main(argv=None):
     a = p.parse_args(argv)
     env = settings(os.environ)
     if a.command == "stop":
-        r = lavish(["stop"], env)
+        r = lavish(["stop"], noted(env))
     else:
         if not a.work:
             p.error("name the work folder")
@@ -167,20 +205,23 @@ def main(argv=None):
             p.error("say what to show")
         copy = asking_copy(a.work)
         if a.command == "end":
-            r = end(copy, env)
+            print(end(copy, env))
+            return 0
         else:
             # page.py writes this copy only when the setup file says yes.
             if not (switched_on(a.work) and os.path.isfile(copy)):
                 raise SystemExit("Lavish was not started: there is no page to ask from in %s. The setup file must "
                                  "say \"lavish\": true, and page.py must have run since." % a.work)
             if a.command == "open":
-                args = [copy] + ["--reopen"] * a.reopen + ["--no-open"] * a.no_open
+                ours = os.path.isfile(reopen_note(copy))
+                args = [copy] + ["--reopen"] * (a.reopen or ours) + ["--no-open"] * a.no_open
             elif a.command == "wait":
                 args = ["poll", copy] + (["--agent-reply", a.say] if a.say else [])
             else:
                 args = ["reply", copy, "--agent-reply", a.answer]
-            server(env)
-            r = lavish(args, env)
+            r = lavish(args, server(env))
+            if a.command == "open" and not r.returncode and os.path.isfile(reopen_note(copy)):
+                os.remove(reopen_note(copy))
     if r.stdout:
         print(passed_on(r.stdout))
     if r.stderr:

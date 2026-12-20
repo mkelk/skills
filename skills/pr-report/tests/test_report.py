@@ -573,10 +573,10 @@ class Answers(unittest.TestCase):
         self.work = tempfile.mkdtemp(prefix="report-page-")
         self.addCleanup(shutil.rmtree, self.work, ignore_errors=True)
 
-    def open(self, steps, given=None, ask=False, later=False):
+    def open(self, steps, given=None, ask=False, later=False, stored=None):
         """Builds the page from the repository as it stands, runs the steps in a browser and returns what they saw.
         ask builds the page Claude can be asked from, in a browser that remembers nothing of earlier pages. With
-        later, the steps call done() themselves."""
+        later, the steps call done() themselves. stored is what the browser remembers before the page runs."""
         rules = shop()
         model = check.build(facts.collect(self.repo.path, "change", rules), given or judgement(), self.repo.path, rules)
         page.remember(model, self.work)
@@ -588,6 +588,10 @@ class Answers(unittest.TestCase):
                   "function done(){var o=document.createElement('pre');o.id='seen';o.textContent=seen.join('|');"
                   "document.body.appendChild(o)}"
                   "%s</script></body>" % (steps if later else steps + ";done()"))
+        if stored is not None:
+            seed = ("<script>var v=document.getElementById('verdict').dataset;"
+                    "localStorage.setItem('pr-report:'+v.repo+':'+v.key,%s)</script>" % json.dumps(json.dumps(stored)))
+            html = html.replace("<script", seed + "<script", 1)
         target = os.path.join(self.work, "report.html")
         with open(target, "w", encoding="utf-8") as f:
             f.write(html.replace("</body>", driver))
@@ -677,6 +681,40 @@ class Answers(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.reopen(held, state, told),
                                  ["This point changed since you answered. Decide again."])
+
+    def test_a_point_opens_again_when_its_proof_moves_to_a_file_of_the_same_name(self):
+        # Intent: changed proof is a changed finding, also when its link reads the same.
+        self.repo.commit("twin", {"Bakery.Web/CheckoutDesk.cs": NEW})
+        first = judgement()
+        for name in ("", ":CheckoutDesk", ":Reserve"):
+            first["skim_reasons"]["Bakery.Web/CheckoutDesk.cs" + name] = "A copy for the web till%s." % name
+        held = self.open("answer(0,'green');" + self.KEEP, first, ask=True)[0]
+        moved = json.loads(json.dumps(first))
+        moved["places"][0]["proof"] = [{"path": "Bakery.Web/CheckoutDesk.cs", "line": 5}]
+        self.assertEqual(self.reopen(held, "seen.push(points[0].querySelector('.state').textContent)", moved),
+                         ["This point changed since you answered. Decide again."])
+
+    def test_the_ordinary_report_keeps_one_answer_under_a_renamed_point(self):
+        # Intent: the report that is not asked from works as before: answering a renamed point again settles it.
+        renamed = judgement()
+        renamed["places"][0]["title"] = "An order is taken with the oven full"
+        self.open("answer(0,'red')")
+        all_green = "points.forEach(function(p,i){answer(i,'green')});word()"
+        self.assertEqual(self.open(all_green, renamed), ["You can approve"])
+
+    def test_a_no_too_long_to_carry_still_holds_the_approval_back(self):
+        # Intent: only the person withdraws their own "no", also one an update cannot carry.
+        history = {"old%d" % i: {"fp": "a", "title": "Earlier question %d" % i, "effect": "red",
+                                 "choice": "Put it back.", "note": "Asked the baker. " * 35, "on": "2026-11-02"}
+                   for i in range(130)}
+        self.assertGreater(len(json.dumps(history, separators=(",", ":"))), 80000)
+        held = self.open("answer(0,'green');" + self.KEEP, ask=True, stored=history)[0]
+        dealt = ("[].slice.call(document.querySelectorAll('[data-drop]')).filter(function(b){"
+                 "return b.dataset.drop!=='not kept'}).forEach(function(b){"
+                 "var d=document.querySelector('[data-drop=\\''+b.dataset.drop+'\\']');if(d)d.click()});"
+                 "points.forEach(function(p,i){if(!p.querySelector('[data-effect=green]').checked)answer(i,'green')});"
+                 "word();var left=document.querySelector('[data-drop=\\'not kept\\']');if(left)left.click();word()")
+        self.assertEqual(self.reopen(held, dealt, judgement()), ["Not known yet", "You can approve"])
 
     def test_a_flagged_question_opens_again_when_its_proof_changes(self):
         # Intent: the same for a checklist question that no place covers, which shows its proof too.

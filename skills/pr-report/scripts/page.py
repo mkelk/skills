@@ -251,7 +251,7 @@ def point_html(number, x, ask):
     if x["answer"]:
         claude = '<p class="claude"><b>What Claude found:</b> %s %s</p>' % (t(x["answer"]), backed(x["proof"]))
     fp = stamp(ask, x["fp"], x["title"], x["text"], x["answer"], x["question"], x["options"], x["warn"],
-               [p["label"] for p in x["proof"]])
+               [p["at"] for p in x["proof"]])
     return ('<article class="pt" id="%s" data-fp="%s" data-title="%s"><div class="k">Point %d · %s</div>'
             '<h3>%s</h3>%s<p>%s%s</p>%s%s%s<p class="q">%s</p>%s'
             '<label class="notelab">Note (optional)<textarea class="memo" rows="2"></textarea></label>'
@@ -460,7 +460,7 @@ def body(m, ask=False):
         rows = []
         for p in settled:
             detail = "".join(code_view(b, m["files"]) for b in p["code"]) + cut_note(p)
-            fp = stamp(ask, p["fingerprint"], p["title"], p["text"], p["answer"], [x["label"] for x in p["proof"]])
+            fp = stamp(ask, p["fingerprint"], p["title"], p["text"], p["answer"], [x["at"] for x in p["proof"]])
             rows.append('<li class="st" id="p%d" data-fp="%s" data-title="%s"><h3>%s</h3><p class="meta">%s</p><p>%s</p>'
                         '<p class="claude"><b>Claude\'s answer:</b> %s %s</p>%s'
                         '<p class="state" aria-live="polite"></p><label class="doubt" data-lavish-question="p%d %s">'

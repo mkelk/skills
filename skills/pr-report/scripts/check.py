@@ -96,7 +96,8 @@ def proofs_of(value, where, real, facts, files, required=False):
         if old and path in files:
             path = files[path]["old_path"]
         url = real(change["base"] if old else change["head"], path, start, end, where)
-        out.append({"url": url, "label": "%s:%d%s" % (path.rsplit("/", 1)[-1], start, " before" if old else "")})
+        out.append({"url": url, "label": "%s:%d%s" % (path.rsplit("/", 1)[-1], start, " before" if old else ""),
+                    "at": "%s:%d-%d%s" % (path, start, end, " before" if old else "")})
     return out
 
 
