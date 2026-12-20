@@ -727,7 +727,7 @@ def small(rules, facts):
     if touched:
         return {"ok": False, "kind": None, "reason": "it touches " + ", ".join(names[a] for a in touched)}
     if facts["removed_tests"]:
-        return {"ok": False, "kind": None, "reason": "it removes or renames tests"}
+        return {"ok": False, "kind": None, "reason": "it removes or renames tests, or takes lines out of a test file"}
     if any(i.get("tests") and facts["checklist_hits"].get(i["id"]) for i in rules["checklist"]):
         return {"ok": False, "kind": None, "reason": "it switches off or takes lines out of a test"}
     if facts["removed_conditions"]:
@@ -766,8 +766,10 @@ def radar(rules, facts):
     lasting = [a["id"] for a in rules["sensitive"] if a["lasting"]]
     external = sum(logic(key, ("backend",)) for key in lasting)
     put("undo", "high" if any(not d["adds_only"] for d in db) else "medium" if db or external else "low",
-        ("the database change could not be read, so it may do more than add" if any(d["adds_only"] is None for d in db)
-         else "the database change does more than add" if any(not d["adds_only"] for d in db)
+        ("the database change does more than add" if any(not d["adds_only"] and d["operations"] for d in db)
+         else "the database change could not be read, so it may do more than add" if any(d["adds_only"] is None for d in db)
+         else "no known operation was found in the database change, so it may do more than add"
+         if any(not d["adds_only"] for d in db)
          else "the database change only adds" if db else "no database change")
         + (", and %s code changed, whose effects outlive a roll-back" % listed(lasting, "or") if external else ""))
     tests, server, web = total(("tests",)), total(("backend",)), total(("frontend",))
@@ -825,7 +827,7 @@ def digest(facts, rules):
     o = facts["outside"]
     out.append("\n## Added lines that passed no smaller merge request (%d; %d of them on %s)" % (o["lines"], o["last_day"], o["date"]))
     out += ["- %s: %s" % (p, ", ".join("%d-%d" % tuple(r) for r in rs)) for p, rs in o["files"].items()] or ["- none"]
-    out.append("\n## Test names gone")
+    out.append("\n## Test names gone, or lines taken out of test files")
     out += ["- %s: %s" % (t["path"], t["name"]) for t in facts["removed_tests"]] or ["- none"]
     out.append("\n## Test files")
     out += ["- %s +%d -%d" % (f["path"], f["added_n"], f["removed_n"]) for f in facts["files"] if f["bucket"] == "tests"] or ["- none"]
@@ -846,7 +848,10 @@ def digest(facts, rules):
         out.append("\n## Files whose functions are not named (no language add-on)")
         out += ["- %s" % p for p in facts["not_named"]]
     if facts["setup_changed"]:
-        out.append("\n## The change edits the report's own setup file\nThe files were sorted with the setup as it was before.")
+        out.append("\n## The change edits the report's own setup file\n%s" % (
+            "The files were sorted with the setup as it was before."
+            if facts["setup"]["origin"].startswith("shared") else
+            "The files were sorted with a setup file as it is on disk now (%s)." % facts["setup"]["origin"]))
     ok = facts["small"]["ok"] and not facts["gates"]
     out.append("\n## Whole change\n- may be approved unread: %s, because %s"
                % (ok, facts["small"]["reason"] if ok or not facts["small"]["ok"] else "; ".join(facts["gates"])))
@@ -896,7 +901,7 @@ def main():
     try:
         rules, facts = measure(a.repo, a.target, a.config, ends)
     except setupfile.Missing:
-        print("No setup file for this repository (or none from before this change), so no report was made.\n"
+        print("No setup file for this repository, so no report was made.\n"
               "Start the setup talk: references/setup.md of this skill, or `/pr-report setup`.")
         raise SystemExit(3)
     except setupfile.Newer as e:

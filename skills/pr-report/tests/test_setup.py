@@ -77,6 +77,8 @@ class Finding(unittest.TestCase):
         remote.git("commit", "-q", "--amend", "-m", "second try")
         remote.git("update-ref", "refs/pull/41/head", "HEAD")
         copy.git(*fetch)
+        read = lambda repo, ref: facts.git(repo.path, "rev-parse", ref)
+        self.assertEqual(read(copy, "pr-41"), read(remote, "HEAD"))
 
     def test_an_issue_of_any_number_is_asked_about_and_a_squash_title_names_no_issue(self):
         # Intent: every issue a change answers gets a row, and a pull request is not listed as its own issue.
@@ -119,6 +121,7 @@ class Setup(unittest.TestCase):
                        radar={k: {"why": "Seen."} for k in check.directions(used)})
         html = shown(self, repo, found, used, judged)
         self.assertIn("The report&#x27;s own setup file changes", html)
+        self.assertIn("with the rules as they were before the change", html)
 
     def test_a_private_pointer_into_the_working_copy_is_read_from_before_the_change(self):
         # Intent: a person may point their private setup at a tracked file, and the change still cannot edit its judge.
@@ -145,13 +148,19 @@ class Setup(unittest.TestCase):
 
     def test_a_private_setup_comes_before_the_shared_one(self):
         # Intent: one person's own setup is used without touching the team's.
-        repo = change(self, {".pr-report/config.json": text(name="team")}, {"Bakery/menu.py": "b\n"})
+        repo = change(self, {".pr-report/config.json": text(name="team")},
+                      {"Bakery/menu.py": "b\n", ".pr-report/config.json": text(name="team", sensitive=[])})
         private = os.path.join(repo.path, ".git", "pr-report")
         os.makedirs(private)
         with open(os.path.join(private, "config.json"), "w", encoding="utf-8") as f:
             f.write(text(name="mine"))
-        used, _ = facts.measure(repo.path, "change")
+        used, found = facts.measure(repo.path, "change")
         self.assertEqual(used["name"], "mine")
+        judged = plain(skim_reasons={"Desk": "Seen.", "Bakery/menu.py": "Seen."},
+                       radar={k: {"why": "Seen."} for k in check.directions(used)})
+        html = shown(self, repo, found, used, judged)
+        self.assertNotIn("as they were before the change", html)
+        self.assertIn("as it is on disk now (private)", html)
 
     def test_a_setup_that_would_be_misread_stops_with_what_is_wrong(self):
         # Intent: a broken pattern or an unknown field stops with a clear message instead of quietly doing less.
@@ -224,8 +233,20 @@ class Unproven(unittest.TestCase):
             with self.subTest(name):
                 found = self.measure({path: kept + gone, "notes.md": "n\n"}, {path: after, "notes.md": "m\n"})
                 self.assertEqual([t["path"] for t in found["removed_tests"]], [path])
-                self.assertEqual(found["small"]["reason"], "it removes or renames tests")
+                self.assertEqual(found["small"]["reason"], "it removes or renames tests, or takes lines out of a test file")
                 self.assertEqual([h["path"] for h in found["checklist_hits"]["tests-off"]], [path])
+
+    def test_a_migration_an_add_on_read_is_not_said_to_be_unread(self):
+        # Intent: what the page says about the reading of a migration is true.
+        repo = change(self, {"readme.md": "x\n"}, {"Bakery/Migrations/1_Loaf.sql": ""})
+        used = rules(add_ons=["dotnet"], path_groups=[["migration", "Migrations/"]])
+        found = facts.collect(repo.path, "change", used)
+        judged = plain(skim_reasons={"Desk": "Seen."}, radar={k: {"why": "Seen."} for k in check.directions(used)})
+        html = shown(self, repo, found, used, judged)
+        self.assertIn("not shown to only add (no known operation was found)", html)
+        self.assertEqual(found["radar"]["undo"]["why"],
+                         "no known operation was found in the database change, so it may do more than add")
+        self.assertNotIn("no language add-on reads it", html)
 
     def test_a_migration_no_add_on_reads_is_not_said_to_do_more_than_add(self):
         # Intent: what the page lists as measured was measured.

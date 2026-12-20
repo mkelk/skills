@@ -195,7 +195,9 @@ def points(m):
         out.append({"id": "setup", "fp": version, "title": "The report's own setup file changes", "tags": [],
                     "meta": [("Always a point", "These rules decide what a later report asks about and skips.")],
                     "text": "This change edits the file that tells this report what is sensitive and what may be "
-                            "skipped. This report was sorted with the rules as they were before the change.",
+                            "skipped. " + ("This report was sorted with the rules as they were before the change."
+                                   if m["setup"]["origin"].startswith("shared") else
+                                   "This report was sorted with a setup file as it is on disk now (%s)." % m["setup"]["origin"]),
                     "answer": None, "proof": [], "warn": [],
                     "question": "Should the report's rules change like this?",
                     "options": [option("green", "Yes, every change to the rules is meant", "The new report rules are meant."),
@@ -549,8 +551,10 @@ def body(m):
                     else "Only a shared library in it changed: %s" % e(", ".join(p["shared"]))) for p in m["programs"])
     dbs = "".join("<tr><th>Database</th><td>%s: %s (%s)</td></tr>"
                   % (file_link(d["path"], m["files"], d["path"].rsplit("/", 1)[-1]),
-                     {True: "only adds", False: "does more than add", None: "not read"}[d["adds_only"]],
-                     e(", ".join("%s %d" % kv for kv in d["operations"].items()) or "no language add-on reads it"))
+                     "only adds" if d["adds_only"] else "does more than add" if d["operations"]
+                     else "not read" if d["adds_only"] is None else "not shown to only add",
+                     e(", ".join("%s %d" % kv for kv in d["operations"].items()) or
+                       ("no language add-on reads it" if d["adds_only"] is None else "no known operation was found")))
                   for d in m["database"])
     out.append(fold("Measured: what the change reaches", '<table class="r">%s%s</table>'
                     % (dbs, progs or "<tr><td>No deployed program holds changed code.</td></tr>")) + "</section>")
@@ -571,7 +575,7 @@ def body(m):
         worth.append("Files here that were often corrected in the year before: %s." % ", ".join(
             "%s (%d times)" % (file_link(p, m["files"], p.rsplit("/", 1)[-1]), k) for p, k in m["history"]))
     if m["removed_tests"]:
-        worth.append("Test names that are gone, removed or renamed: %s." % first_of(
+        worth.append("Tests removed or renamed, or lines taken out of test files: %s." % first_of(
             ["<code>%s</code>" % e(x["name"]) for x in m["removed_tests"]], 10))
     failed = [(p, why) for p, why in m["failed_rules"] if why]
     worth += ["A rule could not prove %s: %s." % (file_link(p, m["files"]), e(why)) for p, why in failed[:10]]
