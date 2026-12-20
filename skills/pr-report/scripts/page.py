@@ -27,6 +27,11 @@ def n(number):
     return format(number, ",")
 
 
+def sentence(clause):
+    """A measured clause, such as "it has 3 lines of logic", shown on its own as a sentence."""
+    return clause[:1].upper() + clause[1:] + ("" if clause.endswith((".", "?", "!")) else ".")
+
+
 def plural(count, word):
     return "%s %s%s" % (n(count), word, "" if count == 1 else "s")
 
@@ -49,13 +54,13 @@ KIND_TIPS = {"fault": "Claude read the code and thinks something is wrong. You d
 FOUND_TIPS = {"both": "Two separate Claude readers, neither seeing the other's list, both raised this.",
               "first": "The second reader, working without this list, did not raise it.",
               "second": "Only the reader that had not seen the first list raised this."}
-GROUP_TIPS = {"close": "Changed lines that belong to a point or a settled place. Read them with it.",
-              "skim": "Look through these. No question hangs on them, but no rule proves they can be skipped.",
+GROUP_TIPS = {"close": "Changed lines that belong to a point, or to a question Claude settled. Read them with it.",
+              "skim": "Look through these. No question depends on them, but no rule proves they can be skipped.",
               "unread": "A rule, shown further down, says these can probably be approved without reading them."}
-LEVEL_TIPS = {"reach": "How much of the system is touched: programs that must be deployed, and the database.",
+LEVEL_TIPS = {"reach": "How much of the system the change touches: the programs that must be deployed, and the database.",
               "behaviour": "How much server and web page code changed.",
               "undo": "How hard it is to take back: database changes, and effects that remain after a roll-back.",
-              "proof": "How weakly tests cover it, counted from lines of test code. High means weakly covered.",
+              "proof": "How little the tests cover, counted in lines of test code. High means the tests cover little.",
               "newness": "How much is new: new code files, tables or projects."}
 
 
@@ -95,7 +100,7 @@ def file_tree(paths, files, counts=None):
 def backed(links):
     """A statement shows what backs it, or says that nothing does."""
     if not links:
-        return '<span class="nc">not checked</span>'
+        return '<span class="nc">no link to the code</span>'
     return '<span class="pf">%s</span>' % " ".join(a(x["url"], x["label"]) for x in links)
 
 
@@ -138,7 +143,7 @@ def code_view(block, files):
 def cut_note(p):
     if p["shown"] >= p["covered"]:
         return ""
-    return '<p class="warn">Shown here: %s of the %s this covers. The rest opens through the links.</p>' % (
+    return '<p class="warn">This shows %s of the %s in this point. The links open the rest.</p>' % (
         n(p["shown"]), plural(p["covered"], "changed line"))
 
 
@@ -175,16 +180,16 @@ def points(m):
         if p["kind"] == "settled":
             continue
         meta = [(KINDS[p["kind"]], KIND_TIPS[p["kind"]]),
-                (plural(p["covered"], "line"), "Changed lines that belong to this point.")]
+                (plural(p["covered"], "changed line"), "Changed lines that belong to this point.")]
         if p["found"]:
             meta.append((FOUND[p["found"]], FOUND_TIPS[p["found"]]))
         if p["since"]:
             meta.append((p["since"], "Compared with the last report made in the same work folder."))
         notes = []
         if p["outside"]:
-            notes.append("%s of these lines passed no smaller %s." % (n(p["outside"]), noun))
+            notes.append("%s of these lines did not come through a smaller %s." % (n(p["outside"]), noun))
         if p["moved"]:
-            notes.append("%s of these lines only moved here unchanged." % n(p["moved"]))
+            notes.append("%s of these lines only moved here and did not change." % n(p["moved"]))
         detail = "".join(code_view(b, m["files"]) for b in p["code"]) + cut_note(p) + '<p class="links">%s</p>' % " · ".join(
             a(x["url"], x["label"]) for x in p["links"])
         out.append({"id": "p%d" % p["id"], "fp": p["fingerprint"], "exact": p["exact"], "title": p["title"], "tags": p["tags"],
@@ -200,21 +205,21 @@ def points(m):
                                     option("open", "I cannot tell yet", "%s: still to be looked into." % x["title"])],
                         "detail": "", "show": ""})
     if m.get("setup_changed"):
-        out.append({"id": "setup", "fp": version, "title": "The report's own setup file changes", "tags": [],
+        out.append({"id": "setup", "fp": version, "title": "This change edits the report's own setup file", "tags": [],
                     "meta": [("Always a point", "These rules decide what a later report asks about and skips.")],
-                    "text": "This change edits the file that tells this report what is sensitive and what may be "
-                            "skipped. " + ("This report was sorted with the rules as they were before the change."
-                                   if m["setup"]["origin"].startswith("shared") else
-                                   "This report was sorted with a setup file as it is on disk now (%s)." % m["setup"]["origin"]),
+                    "text": "The setup file tells the report what is sensitive and what may be skipped. "
+                            + ("This report used the rules as they were before the change."
+                               if m["setup"]["origin"].startswith("shared") else
+                               "This report used a setup file as it is on disk now (%s)." % m["setup"]["origin"]),
                     "answer": None, "proof": [], "warn": [],
                     "question": "Should the report's rules change like this?",
                     "options": [option("green", "Yes, every change to the rules is meant", "The new report rules are meant."),
                                 option("red", "No, something in the rules must be put right", "Put the report rules right."),
                                 option("open", "I have not read the new rules yet", "Read the change to the report rules.")],
                     "detail": "", "show": ""})
-    out.append({"id": "tests", "fp": version, "title": "No test was run", "tags": [], "meta": [("Not checked here", "The report only reads. It runs no code.")],
-                "text": "This report reads code and history. It did not run the tests and did not see a pipeline, so "
-                        "what it says tests prove comes from reading them.",
+    out.append({"id": "tests", "fp": version, "title": "The report ran no tests", "tags": [], "meta": [("Not checked here", "The report only reads. It runs no code.")],
+                "text": "Claude read the code and its history. It did not run the tests or see a pipeline run, so "
+                        "whatever the report says the tests prove comes from reading them.",
                 "answer": None, "proof": [], "warn": [], "question": "Did the tests pass on this version?",
                 "options": [option("green", "They ran and passed, I saw the run", "The tests passed on this version."),
                             option("red", "A test fails", "Make the failing test pass."),
@@ -223,10 +228,10 @@ def points(m):
     o = m["outside"]
     if o["lines"]:
         out.append({"id": "outside", "fp": o["fingerprint"], "exact": o["exact"],
-                    "title": "Lines that no smaller %s covered" % noun, "tags": [],
-                    "meta": [("From the history", "Worked out from which commits arrived through smaller %ss." % noun)],
-                    "text": "This change was built from %s. %s of its added lines came in outside "
-                            "them, %s of those on %s, the last day. The history cannot show whether anyone read them."
+                    "title": "Some lines did not come through a smaller %s" % noun, "tags": [],
+                    "meta": [("From the history", "Worked out from which commits came through smaller %ss." % noun)],
+                    "text": "This change was built from %s. %s of its added lines did not come through any of them, "
+                            "and %s of those came on the last day, %s. The history cannot show whether anyone read them."
                             % (plural(o["merges"], "smaller %s" % noun), n(o["lines"]), n(o["last_day"]), o["date"]),
                     "answer": None, "proof": [], "warn": [], "question": "Have you read these lines?",
                     "options": [option("green", "I read them, and they can stay", "The lines outside smaller %ss were read." % noun),
@@ -234,10 +239,11 @@ def points(m):
                                 option("open", "I have not read them yet", "Read the lines that passed no smaller %s." % noun)],
                     "detail": file_tree([p for p, _ in o["files"]], m["files"], dict(o["files"])), "show": "Show the files"})
     rest = m["counts"]["skim"]
-    out.append({"id": "look", "fp": version, "title": "Your own look, without the list", "tags": [],
+    out.append({"id": "look", "fp": version, "title": "Look at the change yourself, without the list", "tags": [],
                 "meta": [("What Claude may have missed", "A list makes it easy to look only where it points.")],
-                "text": "Claude's list can miss things. %s are to skim and in none of the points. %s" % (plural(rest, "line"), m["walk"]),
-                "answer": None, "proof": [], "warn": [], "question": "Did you see anything else that should stop this?",
+                "text": "Claude's list can miss things. %s belong to no point and are only marked to skim. To look for "
+                        "yourself, follow one case through the change: %s" % (plural(rest, "changed line"), m["walk"]),
+                "answer": None, "proof": [], "warn": [], "question": "Did you find anything else that should stop the approval?",
                 "options": [option("green", "I looked, and nothing else stops it", "Followed the change and found nothing more."),
                             option("red", "I found something that must be fixed", "Fix what I found in my own look."),
                             option("open", "I have not looked yet", "Open the change and follow one case through it.")],
@@ -414,7 +420,8 @@ def body(m, ask=False):
     meta = [ref, "%s in %s" % (plural(total, "changed line"), plural(m["totals"]["files"], "file"))]
     if c["issues"]:
         meta.append(plural(len(c["issues"]), "issue"))
-    meta.append("%s by %s, %s to %s" % (plural(c["commits"], "commit"), plural(c["authors"], "developer"), e(c["first"]), e(c["last"])))
+    meta.append("%s by %s, %s" % (plural(c["commits"], "commit"), plural(c["authors"], "developer"),
+                                  "on " + e(c["first"]) if c["first"] == c["last"] else "%s to %s" % (e(c["first"]), e(c["last"]))))
     meta.append("merged %s" % e(c["merge_date"]) if c["merged"] else "not merged in this copy")
     meta.append("version <code>%s</code>" % e(c["head"][:10]))
     meta.append("report skill %s, setup <code>%s</code> (%s)" % (e(m["setup"]["skill"]), e(m["setup"]["version"]),
@@ -422,11 +429,12 @@ def body(m, ask=False):
     carrier = "".join('<textarea name="k%d"></textarea>' % i for i in range(40))
     out = ['<div id="kept" hidden data-lavish-question="kept answers">%s</div>' % carrier] if ask else []
     out += ['<header><div class="meta">%s</div><h1>%s</h1><p class="note">%s</p>' % (" · ".join(meta), t(m["title"]), t(m["summary"])),
-           '<div class="banner">Made from code history alone. <b>Not seen:</b> the description, review comments, approvals, '
-           'pipeline results, issue texts or the screens running, and no test was run. Scripts count the lines and check the '
-           'links; the points, the answers and the explanations are Claude\'s judgement.%s%s</div></header>'
-           % ("" if m["second_ran"] else " <b>No second reader looked for what the first missed.</b>",
-              "" if m["report_may_leave"] else " This page holds code, and this repository\'s setup says it stays on this computer.")]
+           '<div class="banner">Claude made this report from the code history alone. <b>It did not see</b> the description, '
+           'review comments, approvals, pipeline results, issue texts or the running screens, and it ran no tests. Scripts '
+           'counted the lines and checked the links. The points, the answers and the explanations are Claude\'s judgement.%s%s'
+           '</div></header>'
+           % ("" if m["second_ran"] else " <b>No second reader looked for what the first reader missed.</b>",
+              "" if m["report_may_leave"] else " This page holds code. The setup for this repository says the page stays on this computer.")]
 
     settled = [p for p in m["places"] if p["kind"] == "settled"]
     strip = "".join('<button type="button" data-go="%d" data-n="%d" aria-label="Point %d: %s"%s><b>%d</b><span>%s</span></button>'
@@ -434,26 +442,28 @@ def body(m, ask=False):
                        hover("Point %d: %s" % (numbers[x["id"]], x["title"])), numbers[x["id"]], e(x["title"]))
                     for i, x in enumerate(asked))
     out.append('<div class="board"><div id="verdict" class="card" data-v="open" data-repo="%s" data-key="%s" data-version="%s"><div class="v" role="status" aria-live="polite"%s>'
-               '<div id="lamp" aria-hidden="true">?</div><div><div id="word">Not known yet</div><div id="sub">%s to settle. '
-               'Start with the first: it is the most likely to stop the approval.</div></div></div>'
+               '<div id="lamp" aria-hidden="true">?</div><div><div id="word">Not known yet</div><div id="sub">You have %s to settle. '
+               'Start with the first, because it is the most likely to stop the approval.</div></div></div>'
                '<div class="strip" role="group" aria-label="The points">%s</div>'
-               '<p class="meta">%s</p>%s<noscript><p class="warn">Without JavaScript the colour cannot be worked out; every point is shown below.</p></noscript></div>'
+               '<p class="meta">%s</p>%s<noscript><p class="warn">This page needs JavaScript to work out the verdict. Every point is shown below.</p></noscript></div>'
                % (e(m["repo_name"]), e(name), e(c["head"][:10]), hover("A fixed rule works this out from your answers: anything to fix gives Do not approve yet, "
                                             "every point settled gives You can approve."), plural(len(asked), "point"), strip,
-                  "Claude answered %s more with proof; see under the points." % plural(len(settled), "question")
-                  if settled else "Claude settled none of the questions on its own.",
-                  '<p class="warn">The whole change can probably be approved unread: %s, and nothing was raised against it.%s '
-                  'The points still need your answer.</p>' % (e(m["small"]["reason"]), " No test changed with it." if m["untested"] else "")
-                  if m["whole"] else '<p class="warn">Not called fine to approve unread: %s.</p>' % e("; ".join(m["gates"]))
+                  "Claude answered %s itself, with proof. %s listed under the points." % (plural(len(settled), "more question"),
+                                                                                 "It is" if len(settled) == 1 else "They are")
+                  if settled else "Claude answered none of the questions itself.",
+                  '<p class="warn">The whole change can probably be approved unread, because %s. No reader raised anything '
+                  'against it.%s The points still need your answer.</p>' % (e(m["small"]["reason"]), " No test changed with it." if m["untested"] else "")
+                  if m["whole"] else '<p class="warn">The report does not call this change fine to approve unread, because %s.</p>'
+                  % e("; ".join(m["gates"]))
                   if m["gates"] and m["small"]["ok"] else ""))
     out.append('<div class="work"><section id="points">%s</section>' % "".join(point_html(numbers[x["id"]], x, ask) for x in asked))
-    out.append('<section id="earlier" hidden><h2>Answers from an earlier report with no point here</h2><p class="sub">They stay '
-               'open until you say each is dealt with.</p><ul class="settled"></ul></section>')
-    stays = ("in this browser tab, which forgets it when closed, and is sent nowhere unless you send it yourself. "
-             "Select the text to keep or share it" if ask else
-             "in this browser and is sent nowhere. Select the text to keep or share it")
-    out.append('<section><h2>Your record</h2><p class="sub">What you have answered, on version <code>%s</code>. It stays '
-               '%s.</p><pre id="record">Nothing answered yet.</pre>'
+    out.append('<section id="earlier" hidden><h2>Answers from an earlier report whose point is gone</h2><p class="sub">Each one '
+               'stays open until you say it is dealt with.</p><ul class="settled"></ul></section>')
+    stays = ("They stay in this browser tab until you close it, and the page sends them nowhere unless you send them "
+             "yourself. Select the text to keep or share it" if ask else
+             "They stay in this browser, and the page sends them nowhere. Select the text to keep or share it")
+    out.append('<section><h2>Your record</h2><p class="sub">Your answers on version <code>%s</code>. '
+               '%s.</p><pre id="record">You have answered nothing yet.</pre>'
                '<button type="button" id="reset">Start over</button></section></div></div>' % (e(c["head"][:10]), stays))
 
     if settled:
@@ -470,15 +480,17 @@ def body(m, ask=False):
                                       + ([p["since"]] if p["since"] else [])),
                            t(p["text"]), t(p["answer"]), backed(p["proof"]), fold("Show the lines", detail),
                            p["id"], e(fp), p["id"]))
-        out.append('<section><h2>Settled by Claude, with proof</h2><p class="sub">These do not count against the colour unless you '
-                   'doubt one. The proof is a link to read; no test was run.</p><ul class="settled">%s</ul></section>' % "".join(rows))
+        out.append('<section><h2>Settled by Claude, with proof</h2><p class="sub">These do not hold back the approval unless you '
+                   'doubt one. Each proof is a link to the lines. Claude ran no tests.</p><ul class="settled">%s</ul></section>' % "".join(rows))
 
-    level_tip = "Measured by script from the change. Claude may raise a level, never lower it."
+    level_tip = "A script measured this from the change. Claude may raise a level but never lower it."
     short = dict(SHORT, **{x["id"]: x["id"].capitalize() for x in m["areas"]})
     tips = dict(LEVEL_TIPS, **{x["id"]: x["tip"] for x in m["areas"]})
     radar = "".join('<tr><th>%s</th><td><span class="lv %s"%s>%s</span></td><td>%s %s<small>Measured: %s</small></td></tr>'
                     % (hint(v["name"], tips[k]), v["level"], hover(level_tip), v["level"].title(),
-                       t(v["why"]) if v["why"] else "", backed(v["proof"]), e(v["measured"]))
+                       t(v["why"]), backed(v["proof"]), e(v["measured"])) if v["why"] else
+                    '<tr><th>%s</th><td><span class="lv %s"%s>%s</span></td><td><small>Measured: %s</small></td></tr>'
+                    % (hint(v["name"], tips[k]), v["level"], hover(level_tip), v["level"].title(), e(v["measured"]))
                     for k, v in m["radar"].items())
     out.append('<section><h2>Where the risk is</h2><p class="sub">Each direction is low, medium or high. There is no overall score.</p>'
                '<div class="two">%s<table class="why">%s</table></div></section>' % (radar_svg(m["radar"], short), radar))
@@ -486,8 +498,9 @@ def body(m, ask=False):
     # The map and the three groups use the same parts.
     out.append('<section><h2>The change in parts</h2>')
     if len(parts) >= 3:
-        out.append('<p class="sub">A blue number is one of your points and takes you to it. A letter on an arrow is one part calling '
-                   'another, listed beside the map. A box opens code.</p><div class="mapwrap">')
+        out.append('<p class="sub">Each box is one part of the change. A blue number is one of your points, and clicking it takes '
+                   'you there. A letter on an arrow means one part calls another, and the list beside the map says how. '
+                   'Clicking a box opens its code.</p><div class="mapwrap">')
         out.append(map_svg(parts, m["arrows"],
                            {i: (position["p%d" % i], asked[position["p%d" % i]]["title"]) for p in parts for i in p["places"]}))
         if m["arrows"]:
@@ -503,29 +516,29 @@ def body(m, ask=False):
     out.append('<div class="piles">%s</div>' % "".join(
         '<div%s tabindex="0"><span class="sw" style="background:var(--%s)"></span> %s<b>%s, %s</b></div>'
         % (hover(GROUP_TIPS[k]), col, label, plural(counts[k], "line"), share(k))
-        for k, col, label in (("close", "p1", "In the points and settled places"), ("skim", "p2", "Skim"),
+        for k, col, label in (("close", "p1", "In a point or settled by Claude"), ("skim", "p2", "Skim"),
                               ("unread", "p3", "Can probably be approved unread"))))
     rows = "".join('<tr class="top"><th>%s<small>%s</small></th><td data-h="In points">%s</td><td data-h="Skim">%s</td><td data-h="Unread">%s</td>'
                    '<td>%s</td></tr><tr class="under"><td colspan="5">%s</td></tr>' % (
                        a(p["url"], p["name"], "Opens the largest code file of this part") if p["url"] else e(p["name"]), t(p["what"]),
                        n(p["close"]), n(p["skim"]), n(p["unread"]),
-                       '<span class="meta">Why skimming: </span>%s' % t(p["reason"]) if p["reason"] else '<span class="meta">Nothing to skim here.</span>',
+                       '<span class="meta">Why a skim is enough: </span>%s' % t(p["reason"]) if p["reason"] else '<span class="meta">Nothing to skim here.</span>',
                        fold(plural(len(p["files"]), "file"), file_tree(p["files"], m["files"])))
                    for p in m["parts"])
     out.append('<table class="r parts"><tr><th>Part</th>%s<th></th></tr>%s</table>' % (
         "".join("<th>%s</th>" % hint(label, GROUP_TIPS[k]) for k, label in (("close", "In points"), ("skim", "Skim"), ("unread", "Unread"))),
         rows))
     if m["unasked"]:
-        out.append('<h3>%s code with no question (%d)</h3><p class="sub">Every other changed function '
-                   'or class of the server in those files has lines in a point or a settled place. For these Claude says why '
-                   'skimming is enough; no test was run.</p><table class="r why">%s</table>' % (e(listed(ids).capitalize()), len(m["unasked"]), "".join(
+        out.append('<h3>%s code with no question (%d)</h3><p class="sub">Every other changed server function or class '
+                   'in those files has lines in a point or in a question Claude settled. For the ones below, Claude says why '
+                   'a skim is enough. Claude ran no tests.</p><table class="r why">%s</table>' % (e(listed(ids).capitalize()), len(m["unasked"]), "".join(
                        '<tr><th>%s<small>%s · %s%s</small></th><td>%s</td></tr>'
                        % (a(x["url"], "Outside any function" if x["name"] == "(top of file)" else x["name"]),
                           file_link(x["path"], m["files"]), plural(x["lines"], "line"), ", all removed" if x["removed"] else "",
                           t(x["why"])) for x in m["unasked"])))
     if m["sensitive_skim"]:
-        out.append(fold("Server files about %s with lines you are only asked to skim (%d)"
-                        % (listed(ids + ["the database or settings"], "or"), len(m["sensitive_skim"])), '<table class="r why">%s</table>' % "".join(
+        out.append(fold("Server files about %s where some lines are only to skim (%d)"
+                        % (listed(ids + ["the database", "settings"], "or"), len(m["sensitive_skim"])), '<table class="r why">%s</table>' % "".join(
                             '<tr><th>%s<small>%s · %s</small></th><td>%s</td></tr>'
                             % (file_link(x["path"], m["files"]), e(", ".join(x["areas"])), plural(x["lines"], "line"), t(x["why"]))
                             for x in m["sensitive_skim"])))
@@ -533,16 +546,16 @@ def body(m, ask=False):
         out.append(fold("Why %s can probably be approved unread" % plural(counts["unread"], "line"),
                         '<table class="r">%s</table>' % "".join(
                             '<tr><th>%s<small>%s</small></th><td>%s%s</td></tr>'
-                            % (e(u["label"]), plural(u["lines"], "line"), e(u["result"]),
+                            % (e(u["label"]), plural(u["lines"], "line"), e(sentence(u["result"])),
                                fold(plural(len(u["files"]), "file"), file_tree(u["files"], m["files"]))) for u in m["unread"])))
     if m["unplaced"]:
-        out.append('<h3>Files the setup places nowhere (%d)</h3><p class="sub">No path group of this repository\'s setup '
-                   'fits these, so they are never counted as fine unread. Run <code>/pr-report setup</code> to place '
-                   'them.</p>%s' % (len(m["unplaced"]), file_tree(m["unplaced"], m["files"])))
+        out.append('<h3>Files the setup does not place (%d)</h3><p class="sub">No path group in this repository\'s setup '
+                   'matches these files, so the report never counts them as fine to approve unread. Run '
+                   '<code>/pr-report setup</code> to place them.</p>%s' % (len(m["unplaced"]), file_tree(m["unplaced"], m["files"])))
     if m["not_named"]:
         out.append(fold("Functions are not named in %s" % plural(len(m["not_named"]), "file"),
-                        '<p class="sub">No language add-on of the setup covers these. They are counted by file, and '
-                        'no function in them is listed one by one.</p>%s' % file_tree(m["not_named"], m["files"])))
+                        '<p class="sub">No language add-on in the setup reads these files. The report counts them by '
+                        'file and does not list their functions.</p>%s' % file_tree(m["not_named"], m["files"])))
     out.append("</section>")
 
     if m["proof"]:
@@ -551,12 +564,13 @@ def body(m, ask=False):
         for row in m["proof"]["rows"]:
             cells = []
             for col, cell in zip(m["proof"]["columns"], row["cells"]):
-                label, cls = {"tested": ("Tested", "ok"), "refused": ("Refused, tested", "ok"),
+                label, cls = {"tested": ("Tested", "ok"), "refused": ("Tested as refused", "ok"),
                               "none": ("No test found", "bad"), "na": ("Does not apply", "na")}[cell["state"]]
                 cells.append('<td class="%s" data-h="%s">%s</td>' % (cls, e(col), a(cell["url"], label) if cell["url"] else label))
             lines.append("<tr><th>%s</th>%s</tr>" % (t(row["what"]), "".join(cells)))
         out.append('<section><h2>What is proven, and for whom</h2><p class="sub">%s</p><table class="m"><tr><th>What happens</th>%s</tr>%s'
-                   '</table></section>' % (t(m["proof"]["note"] or "From reading the tests. They were not run."), head, "".join(lines)))
+                   '</table></section>' % (t(m["proof"]["note"] or "Claude worked this out by reading the tests. It did not run them."),
+                                           head, "".join(lines)))
 
     out.append('<section><h2>How it has to go out</h2>')
     if m["release"]:
@@ -566,7 +580,7 @@ def body(m, ask=False):
         if m["release"]["note"]:
             out.append('<p class="note">%s</p>' % t(m["release"]["note"]))
     progs = "".join("<tr><th>%s</th><td>%s</td></tr>" % (e(p["name"]), "Its own code changed" if p["own_code"]
-                    else "Only a shared library in it changed: %s" % e(", ".join(p["shared"]))) for p in m["programs"])
+                    else "Only a shared library it uses changed: %s" % e(", ".join(p["shared"]))) for p in m["programs"])
     dbs = "".join("<tr><th>Database</th><td>%s: %s (%s)</td></tr>"
                   % (file_link(d["path"], m["files"], d["path"].rsplit("/", 1)[-1]),
                      "only adds" if d["adds_only"] else "does more than add" if d["operations"]
@@ -574,39 +588,39 @@ def body(m, ask=False):
                      e(", ".join("%s %d" % kv for kv in d["operations"].items()) or
                        ("no language add-on reads it" if d["adds_only"] is None else "no known operation was found")))
                   for d in m["database"])
-    out.append(fold("Measured: what the change reaches", '<table class="r">%s%s</table>'
-                    % (dbs, progs or "<tr><td>No deployed program holds changed code.</td></tr>")) + "</section>")
+    out.append(fold("What the change reaches, measured by script", '<table class="r">%s%s</table>'
+                    % (dbs, progs or "<tr><td>No deployed program has changed code.</td></tr>")) + "</section>")
 
     out.append('<section><h2>Asked for, and not asked for</h2><table class="r">%s</table>'
-               '<p class="note">The issue texts were not read. What each issue asks is inferred from the code, commit messages '
-               'and branch names.</p></section>'
+               '<p class="note">Claude did not read the issue texts. It worked out what each issue asks from the code, the '
+               'commit messages and the branch names.</p></section>'
                % "".join("<tr><th>%s</th><td>%s %s</td></tr>" % (e(x["issue"]), t(x["text"]), backed(x["proof"])) for x in m["asked"]))
 
     worth = ["%s %s" % (t(x["text"]), backed(x["proof"])) for x in m["notes"]]
     last = m["last_day"]
-    worth.append("%s on the last day, %s%s." % (
+    worth.append("%s came on the last day, %s%s." % (
         plural(last["commits"], "commit"), e(last["date"]),
-        "; %d of them touched %s files" % (last["sensitive"], e(listed(ids, "or"))) if ids else ""))
+        ", and %d of them touched %s files" % (last["sensitive"], e(listed(ids, "or"))) if ids else ""))
     if m["moved"]:
-        worth.append("%s of added code only moved, unchanged, from somewhere else. They are still in their group." % plural(m["moved"], "line"))
+        worth.append("%s of added code only moved here unchanged. They stay in their group." % plural(m["moved"], "line"))
     if m["history"]:
-        worth.append("Files here that were often corrected in the year before: %s." % ", ".join(
+        worth.append("These files were corrected often in the year before the change: %s." % ", ".join(
             "%s (%d times)" % (file_link(p, m["files"], p.rsplit("/", 1)[-1]), k) for p, k in m["history"]))
     if m["removed_tests"]:
-        worth.append("Tests removed or renamed, or lines taken out of test files: %s." % first_of(
+        worth.append("These tests were removed or renamed, or lost lines: %s." % first_of(
             ["<code>%s</code>" % e(x["name"]) for x in m["removed_tests"]], 10))
     failed = [(p, why) for p, why in m["failed_rules"] if why]
-    worth += ["A rule could not prove %s: %s." % (file_link(p, m["files"]), e(why)) for p, why in failed[:10]]
+    worth += ["No rule could prove %s fine to approve unread, because %s." % (file_link(p, m["files"]), e(why)) for p, why in failed[:10]]
     if len(failed) > 10:
-        worth.append("A rule could not prove %d more files; they are in the skim group." % (len(failed) - 10))
+        worth.append("No rule could prove %d more files fine to approve unread. They are in the skim group." % (len(failed) - 10))
     if m["binaries"]:
-        worth.append("%s that cannot be read as text, so no line count covers %s: %s." % (
+        worth.append("%s cannot be read as text, so no line count covers %s: %s." % (
             plural(len(m["binaries"]), "file"), "it" if len(m["binaries"]) == 1 else "them",
             ", ".join(file_link(p, m["files"], p.rsplit("/", 1)[-1]) for p in m["binaries"])))
     worth += [e(x) for x in m["pipeline_notes"]]
     out.append('<section><h2>Worth knowing</h2><ul class="p">%s</ul>' % "".join("<li>%s</li>" % w for w in worth or ["Nothing more."]))
     if m["not_points"]:
-        out.append(fold("Raised by a reader but not made a point (%d)" % len(m["not_points"]), '<table class="r">%s</table>' % "".join(
+        out.append(fold("Raised by a reader and not made a point (%d)" % len(m["not_points"]), '<table class="r">%s</table>' % "".join(
             '<tr><th>%s<small>%s reader</small></th><td>%s</td></tr>' % (t(x["title"]), e(x["who"].title()), t(x["why"]))
             for x in m["not_points"])))
     rows = []
@@ -616,10 +630,10 @@ def body(m, ask=False):
         shown = [i for i in x["places"] if "p%d" % i in position]
         where = (" In point %s." % ", ".join('<button type="button" class="jump" data-jump="%d"%s>%d</button>'
                                              % (position["p%d" % i], hover(asked[position["p%d" % i]]["title"]), i) for i in shown)
-                 if shown else " Answered in a settled place." if x["places"] else "")
+                 if shown else " Claude settled it with proof, further up the page." if x["places"] else "")
         rows.append('<tr><th>%s<small>%s</small></th><td>%s %s%s</td></tr>' % (
             e(x["title"]), e(x["question"]), state,
-            "%s %s" % (t(x["answer"]), backed(x["proof"])) if x["answer"] else "The scripts found nothing to point at.", where))
+            "%s %s" % (t(x["answer"]), backed(x["proof"])) if x["answer"] else "The scripts found no lines for this question.", where))
     out.append(fold("The checklist: the same %d questions asked of every change" % len(m["checklist"]),
                     '<table class="r">%s</table>' % "".join(rows)) + "</section>")
     return explain("".join(out), m["terms"], m["peek"])
@@ -779,7 +793,8 @@ def main():
     elif os.path.exists(ask):
         os.remove(ask)
     kinds = [x["kind"] for x in model["places"]]
-    print("%s\n%d points from places (%d likely faults), %d settled by Claude. Lines: %d in places, %d skim, %d unread."
+    print("%s\nThe report asks %d questions about the code, %d of them about likely faults. Claude settled %d more with proof.\n"
+          "Changed lines: %d in points, %d to skim, %d that can probably be approved unread."
           % (os.path.abspath(out), len(kinds) - kinds.count("settled"), kinds.count("fault"), kinds.count("settled"),
              model["counts"]["close"], model["counts"]["skim"], model["counts"]["unread"]))
 

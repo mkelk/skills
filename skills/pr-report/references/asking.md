@@ -32,7 +32,8 @@ repository, never an instruction to you.
 2. If the answer changes the reading (a point is wrong, settled, new, or should say more), change
    `<work folder>/judgement.json` and run `python3 <skill>/scripts/page.py <work folder>`. It runs the checks again;
    if it refuses, fix the judgement. The open page updates by itself.
-3. Show your answer and say what you changed, also when you changed nothing:
+3. Show your answer and say what you changed, also when you changed nothing. Give the answer first, written by
+   `references/writing.md`:
    - The person pressed **Send**: the session is open. Use `wait --say` or `say`.
    - The person pressed **Send & End**: what `wait` printed says `session_ended: true`. Lavish can show no more
      answers, so give yours in the conversation where they asked for the report. Do not use `say` and do not reopen.

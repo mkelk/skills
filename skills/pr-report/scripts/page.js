@@ -68,9 +68,9 @@ function draw(){
  document.getElementById('word').textContent=v==='red'?'Do not approve yet':v==='green'?'You can approve':'Not known yet';
  document.getElementById('sub').textContent=
   v==='red'?many(count.red,'point says','points say')+' something must be fixed.'+(open?' '+many(open,'point is','points are')+' still open.':''):
-  v==='green'?'You settled every point and none must be fixed. This is your decision; it does not prove the code is free of faults.':
-  answered||doubted?many(open,'point','points')+' still open. Nothing has stopped the approval so far.':
-  many(points.length,'point','points')+' to settle. Start with the first: it is the most likely to stop the approval.';
+  v==='green'?'You settled every point and none must be fixed. This is your decision. It does not prove the code is free of faults.':
+  answered||doubted?many(open,'point is','points are')+' still open. Nothing has stopped the approval so far.':
+  'You have '+many(points.length,'point','points')+' to settle. Start with the first, because it is the most likely to stop the approval.';
  if(saved[untold])document.getElementById('sub').textContent=(v==='red'?document.getElementById('sub').textContent+' ':'')+
   'Some earlier answers that hold the approval back are missing here. It stays held until you say they are dealt with.';
  var out=[];
@@ -81,7 +81,7 @@ function draw(){
   if(settled.length-doubted)out.push('','Settled by Claude with proof and not doubted: '+(settled.length-doubted));
  }
  if(lost)out.push('','Not every answer can be kept when this page updates. Copy this record now.');
- record.textContent=out.length?out.join('\n'):'Nothing answered yet.';
+ record.textContent=out.length?out.join('\n'):'You have answered nothing yet.';
 }
 var tip=document.createElement('div'),held=null;tip.id='tip';tip.setAttribute('role','tooltip');tip.hidden=true;document.body.appendChild(tip);
 function untip(){held=null;tip.hidden=true}

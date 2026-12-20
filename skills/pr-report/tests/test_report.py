@@ -404,7 +404,7 @@ class Judged(unittest.TestCase):
         given = judgement()
         given["places"][0].update(ranges=[{"path": path, "start": 1, "end": 60}], proof=[{"path": path, "line": 1}])
         given["skim_reasons"] = {"Desk": "Seen."}
-        self.assertRegex(self.render(self.build(repo, given), repo), r"Shown here: \d+ of the 61 changed lines")
+        self.assertRegex(self.render(self.build(repo, given), repo), r"This shows \d+ of the 61 changed lines")
 
     def test_two_places_in_one_function_keep_their_numbers(self):
         # Intent: a place keeps its number and its answers while its code is unchanged.
@@ -438,7 +438,7 @@ class Judged(unittest.TestCase):
 
         first = shown()
         asked = given["places"][0]["title"]
-        self.assertEqual((first[asked], first["No test was run"]), (1, 2))
+        self.assertEqual((first[asked], first["The report ran no tests"]), (1, 2))
         given["places"].insert(0, dict(given["places"][0], title="The vent matters more",
                                        ranges=[{"path": path, "start": 5, "end": 5}],
                                        proof=[{"path": path, "line": 5}]))
@@ -469,7 +469,7 @@ class Judged(unittest.TestCase):
         given["places"][0].update(ranges=[{"path": path, "start": 1, "end": 1}], proof=[{"path": path, "line": 1}])
         given["places"].append(dict(given["places"][0], title="The same grain again"))
         html = self.render(self.build(repo, given), repo)
-        self.assertEqual(re.findall(r'tabindex="0"[^>]*>(\d+ lines?)</span>', html), ["2 lines"] * 2)
+        self.assertEqual(re.findall(r'tabindex="0"[^>]*>(\d+ changed lines?)</span>', html), ["2 changed lines"] * 2)
         self.assertIn("2 changed lines in 1 file ", html)
 
     def test_sensitive_code_with_no_question_is_listed_with_its_own_reason(self):

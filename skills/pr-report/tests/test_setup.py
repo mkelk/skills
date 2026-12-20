@@ -179,8 +179,8 @@ class Setup(unittest.TestCase):
         judged = plain(skim_reasons={"Desk": "Seen.", SERVICE: "Seen.", SERVICE + ":CheckoutDesk": "A field renamed."},
                        radar={k: {"why": "Seen."} for k in check.directions(used)})
         html = shown(self, repo, found, used, judged)
-        self.assertIn("The report&#x27;s own setup file changes", html)
-        self.assertIn("with the rules as they were before the change", html)
+        self.assertIn("This change edits the report&#x27;s own setup file", html)
+        self.assertIn("used the rules as they were before the change", html)
 
     def test_a_private_pointer_into_the_working_copy_is_read_from_before_the_change(self):
         # Intent: a person may point their private setup at a tracked file, and the change still cannot edit its judge.
@@ -243,20 +243,20 @@ class NotUnread(unittest.TestCase):
         # Intent: the rules of a setup nobody has checked on real changes never let a whole change through.
         html = self.build(rules(confirmed=False), ["Bakery/menu.py"])
         self.assertNotIn("The whole change can probably be approved unread", html)
-        self.assertIn("Not called fine to approve unread: no person has confirmed", html)
+        self.assertIn("does not call this change fine to approve unread, because no person has confirmed", html)
 
     def test_a_person_who_answers_never_always_gets_something_to_read(self):
         # Intent: "never" in the setup talk holds for every change, one that a rule proves harmless included.
         self.assertIn("The whole change can probably be approved unread", self.build(rules(), ["notes.md"]))
         html = self.build(rules(limits={"small_logic_lines": 0}), ["notes.md"])
         self.assertNotIn("The whole change can probably be approved unread", html)
-        self.assertIn("Not called fine to approve unread: this repository", html)
+        self.assertIn("does not call this change fine to approve unread, because this repository", html)
 
     def test_a_file_no_path_group_places_is_listed_and_not_fine_unread(self):
         # Intent: a kind of file the setup never thought of is shown to the person, not passed as harmless.
         html = self.build(rules(), ["Bakery/menu.py", "odd.blob"])
         self.assertNotIn("The whole change can probably be approved unread", html)
-        self.assertIn("Files the setup places nowhere (1)", html)
+        self.assertIn("Files the setup does not place (1)", html)
 
     def test_a_language_without_an_add_on_says_that_functions_are_not_named(self):
         # Intent: the skill works in any language and does not pretend to have named the functions of one it cannot.

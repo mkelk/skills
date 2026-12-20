@@ -44,6 +44,8 @@ notice is beside them). Keep the guide true to this README when either changes.
 
 ## What to know
 
+- Claude writes the report in plain words for someone who has not read the change. `references/writing.md` holds
+  the rules.
 - A setup that no person has confirmed on sample changes never calls a whole change fine to approve unread.
 - A shared setup file is read as it was before the change it judges.
 - The page holds code excerpts. Keep it on the computer unless the setup says it may leave.
