@@ -100,7 +100,7 @@ def file_tree(paths, files, counts=None):
 def backed(links):
     """A statement shows what backs it, or says that nothing does."""
     if not links:
-        return '<span class="nc">not checked</span>'
+        return '<span class="nc">no link to the code</span>'
     return '<span class="pf">%s</span>' % " ".join(a(x["url"], x["label"]) for x in links)
 
 
@@ -448,7 +448,8 @@ def body(m, ask=False):
                '<p class="meta">%s</p>%s<noscript><p class="warn">This page needs JavaScript to work out the verdict. Every point is shown below.</p></noscript></div>'
                % (e(m["repo_name"]), e(name), e(c["head"][:10]), hover("A fixed rule works this out from your answers: anything to fix gives Do not approve yet, "
                                             "every point settled gives You can approve."), plural(len(asked), "point"), strip,
-                  "Claude answered %s itself, with proof. They are listed under the points." % plural(len(settled), "more question")
+                  "Claude answered %s itself, with proof. %s listed under the points." % (plural(len(settled), "more question"),
+                                                                                 "It is" if len(settled) == 1 else "They are")
                   if settled else "Claude answered none of the questions itself.",
                   '<p class="warn">The whole change can probably be approved unread, because %s. No reader raised anything '
                   'against it.%s The points still need your answer.</p>' % (e(m["small"]["reason"]), " No test changed with it." if m["untested"] else "")

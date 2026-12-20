@@ -256,13 +256,13 @@ cd Ghost</code></pre>
 <table>
 <thead><tr><th>Worry</th><th>What the skill does about it</th></tr></thead>
 <tbody>
-<tr><td>The AI makes up a finding</td><td>Every statement links to a real line, and the check refuses the page when a link points at nothing. A statement it could not back shows as "not checked".</td></tr>
+<tr><td>The AI makes up a finding</td><td>Every statement links to a real line, and the check refuses the page when a link points at nothing. A statement it could not back says "no link to the code".</td></tr>
 <tr><td>One reader misses something</td><td>A second agent reads the same change without seeing the first list. The page marks which points both raised.</td></tr>
 <tr><td>The AI decides the verdict</td><td>It cannot. A fixed rule in the page turns your answers into the verdict. Claude cannot move a line to less reading than the rules give it.</td></tr>
 <tr><td>"Fine to approve unread" is wrong for my code</td><td>It is never said until a person has confirmed the setup on sample changes. Files no rule places are listed and never counted as unread.</td></tr>
 <tr><td>A pull request loosens the rules that judge it</td><td>A shared setup file is read as it was <em>before</em> the change. A change to the setup file is always a point of its own.</td></tr>
 <tr><td>It leaks code</td><td>It reads git history only and sends nothing. The page contains code excerpts, so the setup says whether a report may leave the computer; by default it may not.</td></tr>
-<tr><td>It asks me to trust a black box</td><td>The report starts with "Not seen": no tests were run, and discussion, approvals and pipeline results were not read.</td></tr>
+<tr><td>It asks me to trust a black box</td><td>The report starts by saying what Claude did not see: it ran no tests, and it did not read the discussion, approvals or pipeline results.</td></tr>
 </tbody></table>
 </section>
 

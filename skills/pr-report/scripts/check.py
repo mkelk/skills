@@ -79,7 +79,7 @@ def lines_in(files, r, where):
 
 
 def proofs_of(value, where, real, facts, files, required=False):
-    """Links that back a statement. A statement with none is shown as not checked."""
+    """Links that back a statement. A statement with none says it has no link to the code."""
     if value is None:
         value = []
     if not isinstance(value, list) or len(value) > 6:

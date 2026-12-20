@@ -112,7 +112,7 @@ accepted.
 
 - `side` is `new` (default) for lines of the changed file, `old` for removed lines, numbered as before the change.
 - A `proof` entry is a line of a file after the change (`side: "old"` for before). A statement without one is shown as
-  "not checked"; that is better than a link that does not show it.
+  "no link to the code"; that is better than a link that does not show it.
 - `parts`: at most eight; `match` holds patterns on paths, and every changed file must fit one (the first wins).
   `column` 0 to 3 places the box, callers left of what they call. An arrow's line is in the `from` part and holds
   `symbol`. The map is drawn when there are three parts or more.
