@@ -2,7 +2,7 @@
 
 Run: python3 -m unittest discover -s skills/pr-report/tests
 """
-import json, os, re, shutil, subprocess, sys, tempfile, unittest
+import base64, json, os, re, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(HERE, "..", "scripts")
@@ -573,9 +573,10 @@ class Answers(unittest.TestCase):
         self.work = tempfile.mkdtemp(prefix="report-page-")
         self.addCleanup(shutil.rmtree, self.work, ignore_errors=True)
 
-    def open(self, steps, given=None, ask=False):
+    def open(self, steps, given=None, ask=False, later=False):
         """Builds the page from the repository as it stands, runs the steps in a browser and returns what they saw.
-        ask builds the page Claude can be asked from, in a browser that remembers nothing of earlier pages."""
+        ask builds the page Claude can be asked from, in a browser that remembers nothing of earlier pages. With
+        later, the steps call done() themselves."""
         rules = shop()
         model = check.build(facts.collect(self.repo.path, "change", rules), given or judgement(), self.repo.path, rules)
         page.remember(model, self.work)
@@ -584,8 +585,9 @@ class Answers(unittest.TestCase):
         driver = ("<script>var seen=[],points=[].slice.call(document.querySelectorAll('.pt'));"
                   "function word(){seen.push(document.getElementById('word').textContent)}"
                   "function answer(i,e){points[i].querySelector('[data-effect='+e+']').click()}"
-                  "%s;setTimeout(function(){var o=document.createElement('pre');o.id='seen';o.textContent=seen.join('|');"
-                  "document.body.appendChild(o)},100)</script></body>" % steps)
+                  "function done(){var o=document.createElement('pre');o.id='seen';o.textContent=seen.join('|');"
+                  "document.body.appendChild(o)}"
+                  "%s</script></body>" % (steps if later else steps + ";done()"))
         target = os.path.join(self.work, "report.html")
         with open(target, "w", encoding="utf-8") as f:
             f.write(html.replace("</body>", driver))
@@ -643,21 +645,77 @@ class Answers(unittest.TestCase):
 
     def reopen(self, held, steps, given):
         """The next version of the asking page: the held fields are put back and announced, as Lavish does."""
+        # The page's own listener was added first, so its turn after the message comes before this one.
         return self.open("JSON.parse(decodeURIComponent(escape(atob('%s')))).forEach(function(v,i){"
                          "document.querySelectorAll('#kept textarea')[i].value=v});"
-                         "postMessage({type:'lavish:restoreReviewState'},'*');"
-                         "setTimeout(function(){%s},20)" % (held, steps), given, ask=True)
+                         "addEventListener('message',function(){setTimeout(function(){%s;done()},0)});"
+                         "postMessage({type:'lavish:restoreReviewState'},'*')" % (held, steps), given, ask=True,
+                         later=True)
 
     def test_an_answer_stops_counting_when_its_point_changes_under_the_asking_page(self):
         # Intent: on the page Claude is asked from, "an answer does not count once its point changed", and every
         # other answer is kept across the update.
         held = self.open("points.forEach(function(p,i){answer(i,'green')});" + self.KEEP, ask=True)[0]
-        ticked = "seen.push(points[1].querySelector('input:checked').dataset.effect)"
+        ticked = "seen.push((points[1].querySelector('input:checked')||{dataset:{}}).dataset.effect)"
         self.assertEqual(self.reopen(held, "word();" + ticked, judgement()), ["You can approve", "green"])
         retold = judgement()
         retold["places"][0]["text"] = "Nothing looks for room, and two callers rely on it."
         seen = self.reopen(held, "word();seen.push(points[0].querySelector('.state').textContent);" + ticked, retold)
         self.assertEqual(seen, ["Not known yet", "This point changed since you answered. Decide again.", "green"])
+
+    def test_a_saved_choice_opens_again_when_what_it_means_changes(self):
+        # Intent: "if a point's code or finding changes, its old answer does not count": also when what an answer
+        # does, what it records or what the point shows as proof changes under the asking page.
+        held = self.open("answer(0,'green');" + self.KEEP, ask=True)[0]
+        state = "seen.push(points[0].querySelector('.state').textContent)"
+        swapped, recorded, proven = judgement(), judgement(), judgement()
+        first, second = swapped["places"][0]["options"][:2]
+        first["effect"], second["effect"] = second["effect"], first["effect"]
+        recorded["places"][0]["options"][0]["record"] += " Ship it without the test."
+        proven["places"][0]["proof"] = [{"path": SERVICE, "line": 3}]
+        for name, told in (("effects", swapped), ("record", recorded), ("proof", proven)):
+            with self.subTest(name):
+                self.assertEqual(self.reopen(held, state, told),
+                                 ["This point changed since you answered. Decide again."])
+
+    def test_a_flagged_question_opens_again_when_its_proof_changes(self):
+        # Intent: the same for a checklist question that no place covers, which shows its proof too.
+        item = shop()["checklist"][0]["id"]
+        flagged = judgement()
+        flagged["checklist"][item] = {"answer": "No check of the caller.", "flag": True,
+                                      "proof": [{"path": SERVICE, "line": 5}]}
+        point = "document.getElementById('c-%s')" % item
+        held = self.open("%s.querySelector('[data-effect=green]').click();" % point + self.KEEP, flagged, ask=True)[0]
+        flagged["checklist"][item]["proof"] = [{"path": SERVICE, "line": 3}]
+        self.assertEqual(self.reopen(held, "seen.push(%s.querySelector('.state').textContent)" % point, flagged),
+                         ["This point changed since you answered. Decide again."])
+
+    def test_a_no_stays_when_another_finding_takes_its_number(self):
+        # Intent: only the person withdraws their own "no"; a yes to a different finding does not.
+        held = self.open("answer(0,'red');" + self.KEEP, ask=True)[0]
+        replaced = judgement()
+        replaced["places"][0].update(title="The oven is charged before it is asked", text="The order is paid first.")
+        seen = self.reopen(held, "points.forEach(function(p,i){answer(i,'green')});word();"
+                                 "seen.push((document.querySelector('#earlier li')||{}).textContent)", replaced)
+        self.assertEqual(seen, ["Not known yet", "An order needs no free oven: you said it must be fixed. It is dealt with"])
+
+    def test_more_answers_than_the_update_can_carry_lose_no_blocker(self):
+        # Intent: the person's answers are kept across updates; a long history must not throw them all away.
+        history = {"old%d" % i: {"fp": "a", "title": "Earlier question %d" % i, "effect": "green",
+                                 "choice": "As wanted.", "note": "Asked the baker. " * 35, "on": "2026-11-02"}
+                   for i in range(110)}
+        # What Lavish holds when the record is just short of full.
+        text = json.dumps(history, separators=(",", ":"))
+        self.assertTrue(70000 < len(text) <= 80000, len(text))
+        fields = json.dumps([text[i * 2000:(i + 1) * 2000] for i in range(40)])
+        long_note = ("points.forEach(function(p){var m=p.querySelector('.memo');m.value=Array(601).join('x');"
+                     "m.dispatchEvent(new Event('input',{bubbles:true}))});")
+        held = self.reopen(base64.b64encode(fields.encode()).decode(),
+                           "answer(0,'red');points.forEach(function(p,i){if(i)answer(i,'green')});"
+                           + long_note + self.KEEP, judgement())[0]
+        seen = self.reopen(held, "word();seen.push((points[1].querySelector('input:checked')||{dataset:{}}).dataset.effect)",
+                           judgement())
+        self.assertEqual(seen, ["Do not approve yet", "green"])
 
     def test_a_no_on_the_asking_page_outlives_its_point(self):
         # Intent: the person's answers are kept across updates; a reading Claude changed cannot withdraw a "no".

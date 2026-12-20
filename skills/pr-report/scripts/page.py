@@ -250,7 +250,8 @@ def point_html(number, x, ask):
     claude = ""
     if x["answer"]:
         claude = '<p class="claude"><b>What Claude found:</b> %s %s</p>' % (t(x["answer"]), backed(x["proof"]))
-    fp = stamp(ask, x["fp"], x["title"], x["text"], x["answer"], x["question"], [o["label"] for o in x["options"]])
+    fp = stamp(ask, x["fp"], x["title"], x["text"], x["answer"], x["question"], x["options"], x["warn"],
+               [p["label"] for p in x["proof"]])
     return ('<article class="pt" id="%s" data-fp="%s" data-title="%s"><div class="k">Point %d · %s</div>'
             '<h3>%s</h3>%s<p>%s%s</p>%s%s%s<p class="q">%s</p>%s'
             '<label class="notelab">Note (optional)<textarea class="memo" rows="2"></textarea></label>'
@@ -419,8 +420,8 @@ def body(m, ask=False):
     meta.append("report skill %s, setup <code>%s</code> (%s)" % (e(m["setup"]["skill"]), e(m["setup"]["version"]),
                                                                 e(m["setup"]["origin"])))
     carrier = "".join('<textarea name="k%d"></textarea>' % i for i in range(40))
-    out = ['<div id="kept" hidden data-lavish-question="kept answers">%s</div>' % carrier,
-           '<header><div class="meta">%s</div><h1>%s</h1><p class="note">%s</p>' % (" · ".join(meta), t(m["title"]), t(m["summary"])),
+    out = ['<div id="kept" hidden data-lavish-question="kept answers">%s</div>' % carrier] if ask else []
+    out += ['<header><div class="meta">%s</div><h1>%s</h1><p class="note">%s</p>' % (" · ".join(meta), t(m["title"]), t(m["summary"])),
            '<div class="banner">Made from code history alone. <b>Not seen:</b> the description, review comments, approvals, '
            'pipeline results, issue texts or the screens running, and no test was run. Scripts count the lines and check the '
            'links; the points, the answers and the explanations are Claude\'s judgement.%s%s</div></header>'
@@ -459,7 +460,7 @@ def body(m, ask=False):
         rows = []
         for p in settled:
             detail = "".join(code_view(b, m["files"]) for b in p["code"]) + cut_note(p)
-            fp = stamp(ask, p["fingerprint"], p["title"], p["text"], p["answer"])
+            fp = stamp(ask, p["fingerprint"], p["title"], p["text"], p["answer"], [x["label"] for x in p["proof"]])
             rows.append('<li class="st" id="p%d" data-fp="%s" data-title="%s"><h3>%s</h3><p class="meta">%s</p><p>%s</p>'
                         '<p class="claude"><b>Claude\'s answer:</b> %s %s</p>%s'
                         '<p class="state" aria-live="polite"></p><label class="doubt" data-lavish-question="p%d %s">'

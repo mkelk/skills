@@ -3,6 +3,7 @@
 Run: python3 -m unittest discover -s skills/pr-report/tests
 """
 import json, os, re, shutil, socket, subprocess, sys, tempfile, unittest, urllib.error, urllib.request
+from unittest import mock
 
 from test_report import HERE, SCRIPTS, SHOP, judgement, till_change
 from test_setup import folder, run
@@ -25,6 +26,7 @@ def command(test, repo, work, on):
         with open(os.path.join(work, name), "w", encoding="utf-8") as f:
             json.dump(value, f)
     subprocess.run([sys.executable, os.path.join(SCRIPTS, "page.py"), work], check=True, capture_output=True)
+    return config
 
 
 class Switch(unittest.TestCase):
@@ -36,10 +38,32 @@ class Switch(unittest.TestCase):
             with self.subTest(on):
                 command(self, repo, work, on)
                 self.assertTrue(os.path.isfile(ordinary))
+                # The fields that carry answers over an update belong to the asking page alone.
+                with open(ordinary, encoding="utf-8") as f:
+                    self.assertNotIn('id="kept"', f.read())
                 self.assertEqual(os.path.isfile(page.asking_copy(work)), expected)
                 if not expected:
-                    with self.assertRaisesRegex(SystemExit, "Lavish was not started"):
+                    with mock.patch.object(ask, "server", side_effect=AssertionError("reached Lavish")), \
+                            self.assertRaisesRegex(SystemExit, "Lavish was not started"):
                         ask.main(["open", work])
+
+    def test_a_page_written_before_the_setup_said_no_is_not_opened(self):
+        # Intent: off unless the setup file says yes, as it reads now and not as it read when the page was written.
+        repo, work = till_change(self), folder(self)
+        config = command(self, repo, work, True)
+        with open(config, encoding="utf-8") as f:
+            data = dict(json.load(f), lavish=False)
+        with open(config, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        self.assertTrue(os.path.isfile(page.asking_copy(work)))
+        for words in (["open", work, "--no-open"], ["wait", work], ["say", work, "Yes."]):
+            with self.subTest(words[0]), mock.patch.object(ask, "server") as started, \
+                    mock.patch.object(ask, "lavish") as ran:
+                ran.return_value = subprocess.CompletedProcess([], 0, "", "")
+                with self.assertRaisesRegex(SystemExit, "no page to ask from"):
+                    ask.main(words)
+                started.assert_not_called()
+                ran.assert_not_called()
 
     def test_a_missing_setting_starts_nothing(self):
         # Intent: "Lavish never opens if a setting is missing".
@@ -78,7 +102,7 @@ def fetched():
 
 
 @unittest.skipUnless(fetched(), "the pinned Lavish is not in npm's cache; open a report once to fetch it")
-class Publishing(unittest.TestCase):
+class Running(unittest.TestCase):
     def setUp(self):
         cache = subprocess.run(["npm", "config", "get", "cache"], capture_output=True, text=True).stdout.strip()
         self.home = folder(self)
@@ -89,6 +113,20 @@ class Publishing(unittest.TestCase):
             f.write("<!doctype html><title>Oven rota</title><body><p>Rye on Mondays.</p></body>")
         self.addCleanup(ask.lavish, ["stop"], self.env)
 
+    def opened(self):
+        """The page opened as ask.py opens it; returns where its server is and the session's key."""
+        ask.server(self.env)
+        r = ask.lavish([self.page, "--no-open"], self.env)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        site = ask.site(self.env)
+        return site, re.search(re.escape(site) + r"/session/([0-9a-f]+)", r.stdout).group(1)
+
+    def send(self, url, data):
+        site = ask.site(self.env)
+        return urllib.request.urlopen(urllib.request.Request(
+            url, data=json.dumps(data).encode(), method="POST",
+            headers={"Content-Type": "application/json", "Origin": site}), timeout=40)
+
     def test_the_share_command_cannot_publish(self):
         # Intent: "block publishing; a test shows publishing fails".
         r = ask.lavish(["share", self.page], self.env)
@@ -97,17 +135,51 @@ class Publishing(unittest.TestCase):
 
     def test_the_pages_publish_link_cannot_publish(self):
         # Intent: the person's browser offers "Publish link" too; the server it asks has the same settings.
-        r = ask.lavish([self.page, "--no-open"], self.env)
-        self.assertEqual(r.returncode, 0, r.stdout)
-        site = "http://127.0.0.1:%s" % self.env["LAVISH_AXI_PORT"]
-        key = re.search(re.escape(site) + r"/session/([0-9a-f]+)", r.stdout).group(1)
-        request = urllib.request.Request("%s/api/%s/share" % (site, key), data=b"{}", method="POST",
-                                         headers={"Content-Type": "application/json", "Origin": site})
+        site, key = self.opened()
         with self.assertRaises(urllib.error.HTTPError) as refused:
-            urllib.request.urlopen(request, timeout=40)
+            self.send("%s/api/%s/share" % (site, key), {})
         self.assertEqual(refused.exception.code, 502)
         self.assertIn("publish failed", refused.exception.read().decode())
 
+    def test_a_server_this_launcher_did_not_start_is_replaced(self):
+        # Intent: the pinned version, this computer only, no usage counts and no publishing hold for the server
+        # that gets the report, not only for the command that reaches it.
+        other = dict(self.env, LAVISH_AXI_HTML_APP_API_URL="http://127.0.0.1:8")
+        started = subprocess.Popen(ask.command(["server", "--port", other["LAVISH_AXI_PORT"]], self.env), env=other,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(started.wait, 30)
+        before = ask.wait_for(self.env, True, 30)["process_id"]
+        ask.server(self.env)
+        after = ask.health(self.env)["process_id"]
+        self.assertNotEqual(after, before)
+        ask.server(self.env)
+        self.assertEqual(ask.health(self.env)["process_id"], after)
+
+    def test_a_question_reaches_claude_without_the_pages_snapshot(self):
+        # Intent: the person's question and what they marked reach Claude, not the rest of the page, which holds
+        # their record; and Claude can tell whether it can still answer on the page.
+        site, key = self.opened()
+        for end in (False, True):
+            with self.subTest(end=end):
+                self.send("%s/api/%s/prompts" % (site, key), {
+                    "prompts": [{"uid": "1", "prompt": "Is rye baked on Mondays?", "selector": "p", "tag": "p",
+                                 "text": "Rye on Mondays."}],
+                    "domSnapshot": 'uid=1 RootWebArea\n  uid=2 StaticText "You left the flour order open"',
+                    "endSession": end})
+                told = ask.passed_on(ask.lavish(["poll", self.page], self.env).stdout)
+                self.assertIn("Is rye baked on Mondays?", told)
+                self.assertIn("Rye on Mondays.", told)
+                self.assertNotIn("flour order", told)
+                self.assertEqual("session_ended: true" in told, end, told)
+
+    def test_the_session_can_be_ended_after_its_page_was_removed(self):
+        # Intent: switching asking off removes the page; the session opened before can still be ended.
+        self.opened()
+        os.remove(self.page)
+        r = ask.end(self.page, self.env)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("ended", r.stdout)
+        self.assertFalse(os.path.exists(self.page))
 
 if __name__ == "__main__":
     unittest.main()

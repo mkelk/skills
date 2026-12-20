@@ -6,12 +6,20 @@ var marks={green:'\u2713',red:'!',open:'?'};
 // Storage can be refused (a sandboxed viewer, a private window); the report then forgets on reload, except under
 // Lavish, which keeps the fields of a tagged block and puts them back into the next version of the page. The answers
 // travel in such fields as a whole, so one whose point the next version no longer has is not lost.
-var kept=all('#kept textarea');
+var kept=all('#kept textarea'),lost=false;
 function parse(text){try{var v=JSON.parse(text);if(v&&typeof v==='object')saved=v}catch(x){}}
 function load(){try{parse(localStorage.getItem(key))}catch(x){}}
 function store(){var text=JSON.stringify(saved);try{localStorage.setItem(key,text)}catch(x){}
+ if(!kept.length)return;
+ // A record cut off in the middle cannot be read back, so only whole answers travel: first those that hold the
+ // approval back, then those with a point here.
+ var room=kept.length*2000,part=saved;lost=false;
+ if(text.length>room){part={};var rank=function(k){return held_back(saved[k])?2:document.getElementById(k)?1:0};
+  Object.keys(saved).sort(function(a,b){return rank(b)-rank(a)}).forEach(function(k){part[k]=saved[k];
+   if(JSON.stringify(part).length>room){delete part[k];if(rank(k))lost=true}});
+  text=JSON.stringify(part)}
  kept.forEach(function(f,i){f.value=text.substr(i*2000,2000)});
- if(kept.length)kept[0].dispatchEvent(new Event('input',{bubbles:true}))}
+ kept[0].dispatchEvent(new Event('input',{bubbles:true}))}
 function entry(el){var s=saved[el.id];return s&&s.fp===el.dataset.fp?s:null}
 function held_back(s){return !!s&&(!!s.doubt||s.effect==='red'||s.effect==='open')}
 function write(el,change){var s=entry(el)||{fp:el.dataset.fp};for(var k in change)s[k]=change[k];s.title=el.dataset.title;s.on=new Date().toISOString().slice(0,10);s.version=version;saved[el.id]=s;store();draw()}
@@ -20,6 +28,9 @@ function show(i){current=Math.max(0,Math.min(points.length-1,i));points.forEach(
 function many(n,one,more){return n+' '+(n===1?one:more)}
 function draw(){
  var count={green:0,red:0,open:0},lists={red:[],open:[],green:[]},answered=0;
+ // A number can pass to another finding on the same lines. A no or not known given under another title stays its own.
+ points.concat(settled).forEach(function(el){var s=saved[el.id];
+  if(held_back(s)&&s.title!==el.dataset.title){saved[el.id+' '+s.title]=s;delete saved[el.id]}});
  points.forEach(function(p,i){
   var s=entry(p),stale=saved[p.id]&&!s,effect=null,text='';
   all('[data-effect]',p).forEach(function(b){var on=!!s&&s.choice===b.dataset.record;b.checked=on;
@@ -63,6 +74,7 @@ function draw(){
    if(lists[g[0]].length)out.push('',g[1],lists[g[0]].join('\n'))});
   if(settled.length-doubted)out.push('','Settled by Claude with proof and not doubted: '+(settled.length-doubted));
  }
+ if(lost)out.push('','Not every answer can be kept when this page updates. Copy this record now.');
  record.textContent=out.length?out.join('\n'):'Nothing answered yet.';
 }
 var tip=document.createElement('div'),held=null;tip.id='tip';tip.setAttribute('role','tooltip');tip.hidden=true;document.body.appendChild(tip);

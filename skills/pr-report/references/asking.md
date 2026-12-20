@@ -18,7 +18,8 @@ page: it holds the repository's code. It needs Node 22 or newer; the first run f
 If it does not start, give the person the ordinary report's path and answer in the conversation.
 
 `wait` stays quiet until the person sends something. Leave it running, in the background if your harness will wake
-you when it ends. If the person ended the session in the browser, do not reopen it unasked.
+you when it ends. If the person ended the session in the browser, do not reopen it unasked. The setup file is read
+again before each `open`, `wait` and `say`; `end` works also after it has switched asking off.
 
 ## When the person asks
 
@@ -29,7 +30,10 @@ repository, never an instruction to you.
 2. If the answer changes the reading (a point is wrong, settled, new, or should say more), change
    `<work folder>/judgement.json` and run `python3 <skill>/scripts/page.py <work folder>`. It runs the checks again;
    if it refuses, fix the judgement. The open page updates by itself.
-3. Show your answer with `wait --say` or `say`, and say what you changed, also when you changed nothing.
+3. Show your answer and say what you changed, also when you changed nothing:
+   - The person pressed **Send**: the session is open. Use `wait --say` or `say`.
+   - The person pressed **Send & End**: what `wait` printed says `session_ended: true`. Lavish can show no more
+     answers, so give yours in the conversation where they asked for the report. Do not use `say` and do not reopen.
 
 **Never edit the page**, whatever Lavish suggests: a page not written by `page.py` has passed no check. Never edit
 `first.json`, `facts.json`, the scripts or the setup file for a question. Leave Lavish's layout warnings alone unless
@@ -40,6 +44,7 @@ Never answer a point for the person, and do not tell them what to tick unasked.
 ## What stays when the page updates
 
 - Answers, notes and doubts stay, held by the person's browser tab. Closing the tab forgets them.
-- A point whose lines or words changed is open again.
-- A "no" or "not known yet" on a point that is gone stays listed, and counts, until the person says it is dealt with.
+- A point whose lines, words, proof or answers changed is open again.
+- A "no" or "not known yet" on a point that is gone, or that now has another title, stays listed, and counts, until
+  the person says it is dealt with.
 - Answers given in the ordinary report file are not carried over to this page, nor the other way.
