@@ -56,7 +56,8 @@ Agent skills by [@mkelk](https://github.com/mkelk), installable with the
 - **[pr-report](skills/pr-report/)** — one HTML report on a finished pull request, merge request
   or branch: a person settles a few points and it shows whether the change can be approved, with
   what to skim and what can probably be approved unread. `/pr-report <number, branch or commit>`;
-  `/pr-report setup` once per repository, a short talk that grounds it there.
+  `/pr-report setup` once per repository, a short talk that writes the setup the team commits in
+  `.config/pr-report/`.
   New to it? Start at **[the guide](https://mkelk.github.io/skills/skills/pr-report/guide.html)**, or see
   **[skills/pr-report/README.md](skills/pr-report/README.md)**.
 

@@ -136,7 +136,7 @@ footer { border-top: 1px solid var(--line); margin-top: 48px; padding-top: 18px;
   <li><b>Aimed attention</b>Every changed line lands in one of three piles, and the close pile comes with questions and proof.</li>
   <li><b>A verdict from a fixed rule</b>The page shows <i>Not known yet</i>, <i>Do not approve yet</i> or <i>You can approve</i>. Claude never sets it; your answers do.</li>
   <li><b>Reads history only</b>It needs git and Python. It sends nothing and writes nothing to GitHub or GitLab.</li>
-  <li><b>One setup per repository</b>A short talk records what hurts most in <em>your</em> code, so the report fits a payments platform and a design system differently.</li>
+  <li><b>One setup per repository</b>A short talk records what hurts most in <em>your</em> code. The team commits it, so every reviewer gets the same report.</li>
 </ul>
 </section>
 
@@ -161,6 +161,7 @@ cd Ghost</code></pre>
   <li>
     <p><b>Option B, your own code.</b> In your repository, ask for the setup talk. It looks first and asks only what the code cannot show.</p>
 <pre><code>/pr-report setup</code></pre>
+    <p>The talk saves the setup in your repository as <code>.config/pr-report/config.json</code> and offers to commit it, so everyone on the team gets the same reports.</p>
     <p>Then take a pull request that has already merged, so you know the outcome:</p>
 <pre><code>/pr-report 128</code></pre>
     <p>A number is found by GitHub's or GitLab's merge messages. A branch or commit works too, and <code>--base</code> and <code>--head</code> take two commits when history cannot tell where a change began.</p>
@@ -260,7 +261,7 @@ cd Ghost</code></pre>
 <tr><td>One reader misses something</td><td>A second agent reads the same change without seeing the first list. The page marks which points both raised.</td></tr>
 <tr><td>The AI decides the verdict</td><td>It cannot. A fixed rule in the page turns your answers into the verdict. Claude cannot move a line to less reading than the rules give it.</td></tr>
 <tr><td>"Fine to approve unread" is wrong for my code</td><td>It is never said until a person has confirmed the setup on sample changes. Files no rule places are listed and never counted as unread.</td></tr>
-<tr><td>A pull request loosens the rules that judge it</td><td>A shared setup file is read as it was <em>before</em> the change. A change to the setup file is always a point of its own.</td></tr>
+<tr><td>A pull request loosens the rules that judge it</td><td>The team's setup file is read as it was <em>before</em> the change, so a pull request is judged by the rules it started with, not the ones it brings. A change to the setup file is always a point of its own.</td></tr>
 <tr><td>It leaks code</td><td>It reads git history only and sends nothing. The page contains code excerpts, so the setup says whether a report may leave the computer; by default it may not.</td></tr>
 <tr><td>It asks me to trust a black box</td><td>The report starts by saying what Claude did not see: it ran no tests, and it did not read the discussion, approvals or pipeline results.</td></tr>
 </tbody></table>
@@ -272,10 +273,10 @@ cd Ghost</code></pre>
 
 <ol class="steps">
   <li><p><b>Pick one repository and one person.</b> Choose a repository where review is slow and a few areas, such as payments, access or personal data, clearly matter more than the rest.</p></li>
-  <li><p><b>Run the setup talk.</b> <code>/pr-report setup</code> first scans the repository and then asks up to seven short questions, each with a proposal: what hurts most if it goes wrong, which kinds of users see different things, what may be skipped, whether small changes elsewhere may be called fine unread, whether the setup is yours or the team's, whether a report may be shown to others, and whether to ask Claude on the page.</p></li>
+  <li><p><b>Run the setup talk.</b> <code>/pr-report setup</code> first scans the repository and then asks up to six short questions, each with a proposal: what hurts most if it goes wrong, which kinds of users see different things, what may be skipped, whether small changes elsewhere may be called fine unread, whether a report may be shown to others, and whether to ask Claude on the page.</p></li>
   <li><p><b>Confirm it on sample changes.</b> The talk sorts three finished changes and shows you the sorting. You correct what looks wrong. Only then is the setup marked confirmed.</p></li>
   <li><p><b>Test it on ten merged changes.</b> Run reports on changes that merged months ago and compare with what later had to be fixed. This is the cheapest honest check of whether the points land where the problems were. Fix the setup, not the report.</p></li>
-  <li><p><b>Share the setup.</b> Commit it as <code>.pr-report/config.json</code> so every reviewer gets the same sorting, or keep a private one outside the repository. Several repositories each get their own file; the agent never invents one.</p></li>
+  <li><p><b>Commit the setup.</b> The talk saves it in the repository as <code>.config/pr-report/config.json</code> and offers to commit it. Once it is merged, every reviewer gets the same sorting, and a change to the rules goes through review like any other change. While one person is still trying the skill, the setup can stay private on their computer instead; it is used only until the team commits one. Several repositories each get their own file; the agent never invents one.</p></li>
   <li><p><b>Put it in the review flow.</b> Reviewers open the report first, settle the points, and read the close pile. Authors can run it before asking for review, so the points are answered in the pull request.</p></li>
 </ol>
 

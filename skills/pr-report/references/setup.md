@@ -1,8 +1,9 @@
 # The setup talk
 
 Run it when a repository has no setup file, or when the person asks for `/pr-report setup`. It is two short asks: a few
-questions about the repository, then whether one or two finished changes look rightly sorted. Say at the start that no
-report is made until the setup is saved.
+questions about the repository, then whether one or two finished changes look rightly sorted. It ends by saving the
+setup in the repository, as `.config/pr-report/config.json`, and proposing to commit it so the whole team shares it.
+Say at the start that no report is made until the setup is saved.
 
 ## 1. Look first, ask later
 
@@ -11,8 +12,8 @@ Read, do not ask. Say what you found and where.
 - `python3 <skill>/scripts/scan.py <repo>`: kinds of files, host address, how changes were merged, tests, generated
   files, database changes, build units, the folders fixed most, and paths with words that may mark costly code.
 - `AGENTS.md`, `CLAUDE.md`, the README, contribution and review notes, pipeline files and the pull request template.
-- Running the talk again: read the saved setup first (`setupfile.py where` says where it can be). Keep what the person
-  wrote or corrected, and ask only about what changed in the repository.
+- Running the talk again: read the saved setup first (`setupfile.py where <repo>` says where it is and whether it is
+  committed). Keep what the person wrote or corrected, and ask only about what changed in the repository.
 
 ## 2. Ask what the repository cannot show
 
@@ -26,7 +27,6 @@ summary by `references/writing.md`. Follow the answers.
 | Which kinds of users see different things? | The kinds named in the code, or no difference |
 | What may be skipped without reading? | The generated files you found |
 | May a report say that a small change outside those areas is fine to approve without reading it? It starts doing so once you have confirmed this setup at the end of the talk. | Yes, up to 30 changed lines of code (proposal). Or never |
-| Is this setup yours alone or the team's? | Yours, kept on this computer and not committed (proposal). Or the team's, committed for everyone |
 | May a report ever be shown to others? A report contains pieces of your code. | "No, reports are for me only" (proposal). Or "Yes, I may share one with a colleague or upload it" |
 | Do you want to click a place on the report page and ask Claude right there? It needs the free program Lavish, which is fetched the first time, and Node 22. | "No, I ask in the terminal" (proposal). Or "Yes, also on the page" |
 
@@ -72,16 +72,25 @@ each answer leads to.
 - **They cannot tell, or skip it:** that is a fine answer. Save the setup unconfirmed. Reports work, but never call a
   whole change fine to approve unread. Say so, and offer to ask again after their first report.
 
-## 5. Save it
+## 5. Save it in the repository, and propose the commit
 
 Set `"confirmed": true` only when the person has seen these sortings, made with their own answers, and said that
-nothing looks wrong. Name the changes they saw under `samples`. Save where they chose (`setupfile.py where <repo>`
-prints both places):
+nothing looks wrong. Name the changes they saw under `samples`. Save it as `.config/pr-report/config.json` in the
+working copy: the team's setup, which everyone who reviews this repository shares. Then propose committing it, in
+words like these:
 
-- **Yours alone:** `pr-report/config.json` in the git common directory. It is never committed, and every worktree of
-  the repository sees it. To keep the file elsewhere, write `{"use": "<path>"}` there.
-- **The team's:** `.pr-report/config.json`, committed like any other change. It takes effect for changes that start
-  after it is merged.
+> I saved the setup in the repository as `.config/pr-report/config.json`. Shall I commit it, so that everyone on the
+> team gets the same reports? Reports use it for changes that start after it reaches the main branch.
+
+Commit only on a yes, the way the repository takes changes: on a branch with a pull request where that is the
+practice. Until it is merged, reports read it with `--config .config/pr-report/config.json`, as `facts.py` says.
+
+Only when the person does not want it in the repository, for example to try the skill first or because the setup is
+kept somewhere else, move it to their private fallback instead: `pr-report/config.json` in the git common directory
+(`setupfile.py where <repo>` prints the path). It is never committed, and every worktree of the repository sees it. To
+keep the file elsewhere, write `{"use": "<path>"}` there. A private setup is used only while the repository has none
+of its own; once the team's file is committed, it comes first.
 
 End by telling the person, in plain words, what the report now treats as sensitive, what it may call fine to approve
-unread, and how to change both.
+unread, and how to change both: a pull request that edits `.config/pr-report/config.json`, which its own report shows
+as a point to settle.
