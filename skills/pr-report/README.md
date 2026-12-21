@@ -8,7 +8,7 @@ can still trust that it got the attention it needed.
     /pr-report setup
 
 The report sorts every changed line into three groups: read closely, skim, and can probably be approved unread. It
-asks a few questions with the answer already drafted and proven, and a fixed rule turns the answers into a verdict.
+asks a few questions with the answer already drafted and proven, and a fixed rule turns the answers into a verdict. Beside the verdict it shows about how many minutes the close reading takes (25 read-closely lines and 200 words of the points a minute); it is a time, not a risk score.
 It reads git history only and writes nothing to the code host.
 
 **In pictures, with a real example: [the guide](https://mkelk.github.io/skills/skills/pr-report/guide.html)**: why it helps when
