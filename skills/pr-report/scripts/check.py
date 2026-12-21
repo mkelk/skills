@@ -26,6 +26,7 @@ RULE_NAMES = {
 
 # The most rows of code a part shows of one group of lines. The page says when it leaves lines out.
 CODE_ROOM = 200
+NEW_FILE_LINES = 200
 
 
 class Refused(Exception):
@@ -356,6 +357,13 @@ def build(facts, judgement, repo, rules, first=None, second=None):
                            "second": [str(x) for x in p.get("second", [])],
                            "tags": [text(t, where + " tag", 40) for t in p.get("tags", [])][:4],
                            "ranges": p["ranges"], "show": p.get("show") or p["ranges"][:2]})
+    # A new code file this large is never left wholly to skim: its code, not only its spacing, is in some place.
+    big = sorted(f["path"] for f in facts["files"]
+                 if f["status"] == "A" and f["bucket"] in ("backend", "frontend") and not f["proven"]
+                 and f["added_n"] >= NEW_FILE_LINES and not any(path == f["path"] for path, _, _ in close))
+    if big:
+        raise Refused("a new code file of %d or more added lines needs at least one place that covers its code: %s"
+                      % (NEW_FILE_LINES, ", ".join(big)))
     missed = floor - close
     if missed:
         named = sorted({(p, s) for p, s, _ in missed})
@@ -622,7 +630,7 @@ def build(facts, judgement, repo, rules, first=None, second=None):
         if not lines & close:
             unasked[key] = lines
     skim_files = {path for (path, _, _), g in group.items() if g == "skim"}
-    sensitive = sorted(p for p in skim_files if files[p]["bucket"] == "backend" and files[p]["areas"])
+    sensitive = sorted(p for p in skim_files if files[p]["bucket"] in ("backend", "frontend") and files[p]["areas"])
     need = [row["name"] for row in by_part if row["skim"]] + sensitive + list(unasked)
     missing = [k for k in need if k not in reasons]
     if missing:
@@ -717,7 +725,7 @@ def build(facts, judgement, repo, rules, first=None, second=None):
         "label": host.label(change["number"]) if change["number"] else "Branch %s" % change["branch"],
         "change_url": host.change_url(change["number"]) if change["number"] else "",
         "report_may_leave": rules["report_may_leave"], "setup": facts["setup"], "setup_changed": facts["setup_changed"],
-        "unplaced": facts["unplaced"], "not_named": facts["not_named"],
+        "warnings": facts.get("warnings", []), "unplaced": facts["unplaced"], "not_named": facts["not_named"],
     }
 
 

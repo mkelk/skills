@@ -679,7 +679,7 @@ def collect(repo, target, rules, ends=None):
                 for n in real_new:
                     found[function_of(lang, text, n)].append(n)
                 f["functions"] = {k: ranges(v) for k, v in found.items()}
-        if f["bucket"] == "backend" and set(f["areas"]) & sensitive_ids and lang.names(f["path"]):
+        if f["bucket"] in ("backend", "frontend") and set(f["areas"]) & sensitive_ids and lang.names(f["path"]):
             pieces += changed_pieces(repo, lang, base, head, f, real_new, gone_old)
 
     # Which whole files a rule proves, and what each rule found.
@@ -755,10 +755,26 @@ def collect(repo, target, rules, ends=None):
         "setup_changed": any(is_setup(rules, f) for f in files),
         "setup": {"version": rules["_version"], "origin": rules["_origin"], "skill": VERSION},
     }
+    facts["warnings"] = dominant_areas(rules, facts)
     facts["small"] = small(rules, facts)
     facts["radar"] = radar(rules, facts)
     facts["gates"] = gates(rules, facts)
     return facts
+
+
+def dominant_areas(rules, facts):
+    """A sensitive area that takes in most of the change's code is often a pattern matching a name the whole product uses."""
+    code = [f for f in facts["files"] if f["bucket"] in ("backend", "frontend")]
+    total = sum(count(f) for f in code)
+    out = []
+    for a in rules["sensitive"]:
+        lines = sum(count(f) for f in code if a["id"] in f["areas"])
+        if total and lines * 2 > total:
+            out.append({"area": a["id"], "name": a["name"], "lines": lines, "total": total,
+                        "text": "The sensitive area %s (%s) takes in %d of the change's %d changed code lines, more than half. "
+                                "A word in its pattern in the setup file may be the product's or company's name, which would make "
+                                "nearly every file sensitive and hide what is." % (a["id"], a["name"], lines, total)})
+    return out
 
 
 def gates(rules, facts):
@@ -916,12 +932,14 @@ def digest(facts, rules):
     out += ["- every changed line of %s" % p for p in floor]
     out += ["- %s:%d (side old)" % (r["path"], r["line"]) for r in facts["removed_conditions"]
             if r["bucket"] == "backend" and r["areas"]]
-    out.append("\n## Server code about %s (each needs a place, or its own reason in `skim_reasons`)"
+    out.append("\n## Server and web page code about %s (each needs a place, or its own reason in `skim_reasons`)"
                % (listed(ids) if ids else "a sensitive area"))
     # The numbers go on their own line, so that the line above stays the key exactly.
     out += ["- %s:%s\n    changed lines: %s" % (p["path"], p["name"], "; ".join(
         "%s %s" % (side, ", ".join("%d-%d" % tuple(r) for r in p[side])) for side in ("new", "old") if p[side]))
         for p in facts["pieces"]] or ["- none"]
+    out.append("\n## Sensitive areas that take in most of the change's code")
+    out += ["- %s" % w["text"] for w in facts["warnings"]] or ["- none"]
     out.append("\n## Docs that still use a name the change removed or renamed")
     out += ["- %s (was in %s): %s" % (d["name"], d["was_in"], ", ".join("%s:%d" % (x["path"], x["line"]) for x in d["docs"]))
             for d in facts["stale_docs"]] or ["- none"]

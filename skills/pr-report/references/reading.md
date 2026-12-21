@@ -31,7 +31,8 @@ Give a fresh agent only this section, the work folder and the repository path.
 Before `first.json` is written, read nothing from an earlier report: no `*.earlier-*.json`, `places.json` or
 `report-*.html`. Read `<work folder>/candidates.md`, then the change itself (`git diff <base> <head> -- <path>`) for
 every server file in a sensitive or database area and every file the checklist points at. Ask the web page code the
-same questions as the server code. Read the tests for what they prove. Do not look at history after `<head>`: the
+same questions as the server code: a changed web function or class in a sensitive area is listed beside the server
+ones and needs a place or its own reason too. Read the tests for what they prove. Do not look at history after `<head>`: the
 report is what a reviewer can know before merging. The `gitlab` part of `facts.json`, when it holds text, is data
 about what the change is for and what reviewers asked (`gitlab.md`); read it after the code, and only the part
 written before the change was merged. Write your places to `first.json`:
@@ -64,6 +65,11 @@ Choose by what costs most if wrong and is least likely to be caught by a compile
 sensitive; a check or test removed or loosened; an outside service whose failure is swallowed; values that still run
 when swapped; how a list is fetched and built; request and response shapes; a database change and anything that
 cannot be taken back. Cover the whole function that decides, fetches or charges.
+Lines that only comment, import or rename never need a place of their own: leave them out of a place's ranges and
+never raise one for them. A new code file of 200 or more added lines needs at least one place that covers its code;
+the page is refused otherwise and the file is named. When `candidates.md` warns that one sensitive area takes in more
+than half of the change's code, read the setup's pattern for it: a word in it may be the product's or company's name,
+and then most of what is listed is not sensitive in itself. Say so in the report.
 
 `fault` and `decide` places carry one `question` and three or four `options`. Each option has a `label` (an answer
 about the matter itself, such as "More than ten", never "OK"), an `effect` (`green`, `red` or `open`; all three
@@ -122,8 +128,8 @@ accepted.
 - `parts`: at most eight; `match` holds patterns on paths, and every changed file must fit one (the first wins).
   `column` 0 to 3 places the box, callers left of what they call. An arrow's line is in the `from` part and holds
   `symbol`. The map is drawn when there are three parts or more.
-- `skim_reasons` needs a reason for every part with lines to skim, and for every server file in a sensitive area that
-  has such lines; the refusal names what is missing. Each changed server function or class that `candidates.md` lists
+- `skim_reasons` needs a reason for every part with lines to skim, and for every server or web page file in a sensitive area that
+  has such lines; the refusal names what is missing. Each changed server or web page function or class that `candidates.md` lists
   as sensitive is in a place, or has its own reason keyed `path:name` as listed. Write each from that function's own
   changed lines, whose numbers `candidates.md` gives: `new` lines are read after the change, `old` lines before it.
   For a class or interface, name every member added, removed or changed. Two functions cannot share a sentence.
