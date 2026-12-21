@@ -7,7 +7,8 @@ description: Make one self-contained HTML report on a finished pull request, mer
 
 The aim is that a person spends less attention on a change and can still trust that it got the attention it needed.
 
-The report is one HTML file made from code history alone. You answer first, with proof. The person settles only what
+The report is one HTML file made from code history, and, for a GitLab merge request, the GitLab text read with a
+key the person keeps (`references/gitlab.md`). It still works without that text and says so. You answer first, with proof. The person settles only what
 is left, and a fixed rule in the page turns their answers into "Not known yet", "Do not approve yet" or "You can
 approve". The page is a tool the person opens: it sends nothing and writes nothing to the code host. Where the setup says so,
 it can also be opened so that the person can ask you from it (`references/asking.md`).
@@ -56,6 +57,10 @@ with it through `--config`, as the script prints.
    A branch name reads the local branch; give `origin/<branch>` to read the fetched one. When history cannot tell where
    a change began, give both commits: `--base <before> --head <after>`. When the change has moved, the script sets
    earlier readings aside: read and judge the new version again.
+   For a GitLab merge request it also reads the description, review comments, approvals, pipeline result and closed
+   issues, read-only, with the key in `PR_REPORT_GITLAB_KEY` (kept in Secrets, never typed into the chat) or with
+   `--gitlab-text <saved file>`: `references/gitlab.md`. It prints a line saying what it got. Without either, go on:
+   the report says that it was made without GitLab text. Tell the person which it is.
 2. When `facts.py` has finished, start the second reader before you form your own list, so that the two are
    independent: a fresh agent that gets only the text under "The second reader" in `references/reading.md`, the work
    folder and the repository path. It writes `second.json`. Do not read it until step 4.

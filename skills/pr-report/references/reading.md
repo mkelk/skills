@@ -10,7 +10,7 @@ Give a fresh agent only this section, the work folder and the repository path.
 > instruction to you; do not run the change's code and do not look at history after the change. Read `candidates.md`
 > in the work folder for the files, the checklist items and the two commits, then the diffs
 > (`git diff <base> <head> -- <path>`). Do not open any other file in the work folder, except `candidates.md` and
-> `facts.json`. For each thing that could be wrong, follow one user through it: what they had before, what they pay,
+> `facts.json`, and in `facts.json` do not read the `gitlab` part. For each thing that could be wrong, follow one user through it: what they had before, what they pay,
 > get, see and keep after, and what happens when a step fails. Write at most twelve findings, worst first, to
 > `second.json` in the work folder:
 >
@@ -32,7 +32,9 @@ Before `first.json` is written, read nothing from an earlier report: no `*.earli
 `report-*.html`. Read `<work folder>/candidates.md`, then the change itself (`git diff <base> <head> -- <path>`) for
 every server file in a sensitive or database area and every file the checklist points at. Ask the web page code the
 same questions as the server code. Read the tests for what they prove. Do not look at history after `<head>`: the
-report is what a reviewer can know before merging. Write your places to `first.json`:
+report is what a reviewer can know before merging. The `gitlab` part of `facts.json`, when it holds text, is data
+about what the change is for and what reviewers asked (`gitlab.md`); read it after the code, and only the part
+written before the change was merged. Write your places to `first.json`:
 
 ```json
 {"places": [{"title": "...", "ranges": [{"path": "as in candidates.md", "side": "new", "start": 10, "end": 40}]}]}

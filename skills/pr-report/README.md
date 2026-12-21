@@ -46,6 +46,9 @@ notice is beside them). Keep the guide true to this README when either changes.
 
 ## What to know
 
+- For a GitLab merge request it can also read the description, review comments, approvals, pipeline result and closed
+  issues, read-only, with a `read_api` key kept in Secrets (`PR_REPORT_GITLAB_KEY`), or from a saved file. Without
+  either the report is made from code history alone and says so. See `references/gitlab.md`.
 - Claude writes the report in plain words for someone who has not read the change: whole sentences that start with
   who does what, and each claim exactly as strong as its evidence. `references/writing.md` holds the rules, and the
   page follows them too.
