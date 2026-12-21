@@ -784,6 +784,11 @@ def body(m):
         worth.append("%s cannot be read as text, so no line count covers %s: %s." % (
             plural(len(m["binaries"]), "file"), "it" if len(m["binaries"]) == 1 else "them",
             ", ".join(file_link(p, m["files"], p.rsplit("/", 1)[-1]) for p in m["binaries"])))
+    worth += ["The %s reader's %s %s, “%s”, points at %s, where nothing changed. %s" % (
+        x["who"], "finding" if x["who"] == "second" else "place", e(x["id"]), t(x["title"]),
+        e(listed(x["where"])), "Claude kept it in a point by its number." if x["kept"] and x["who"] == "second" else
+        "Its other lines put it in a point." if x["kept"] else "Claude did not make it a point; the reason is listed below.")
+        for x in m["slips"]]
     worth += [e(x) for x in m["pipeline_notes"]]
     out.append('<section><h2>Worth knowing</h2><ul class="p">%s</ul>' % "".join("<li>%s</li>" % w for w in worth or ["Nothing more."]))
     if m["not_points"]:

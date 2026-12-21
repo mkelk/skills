@@ -234,21 +234,42 @@ def function_name(f, lines):
 
 
 def reader_list(value, key, where, files):
-    """What one reader raised, before the two lists were put together: [(id, title, lines)]."""
+    """What one reader raised, before the two lists were put together: [(id, title, lines, slips)]. A range that takes in
+    no changed line goes to slips instead of refusing the page, because a reader's file is never edited once written:
+    the judgement keeps the item by its number or drops it with a reason, and the page names the slip."""
     if value is None:
         return None
     if not isinstance(value, dict) or not isinstance(value.get(key), list):
-        raise Refused("%s must hold a list called %s" % (where, key))
+        raise Refused("%s.json must hold a list called %s" % (where, key))
     out = []
     for i, p in enumerate(value[key], 1):
-        lines = set()
+        if not isinstance(p, dict):
+            raise Refused("%s.json: item %d is not an object" % (where, i))
+        lines, slips = set(), []
         for r in (p.get("ranges") or [p]):
-            got = lines_in(files, {k: r[k] for k in ("path", "side", "start", "end") if k in r}, "%s %d" % (where, i))
+            r = {k: r[k] for k in ("path", "side", "start", "end") if k in r} if isinstance(r, dict) else {}
+            try:
+                got = lines_in(files, r, "%s %d" % (where, i))
+            except Refused:
+                got = set()
+            if not got:
+                slips.append(r)
             lines |= got
-        if not lines:
-            raise Refused("%s %d holds no changed line" % (where, i))
-        out.append((str(p.get("id", i)), text(p.get("title"), "%s %d title" % (where, i), 200), lines))
+        out.append((str(p.get("id", i)), text(p.get("title"), "%s %d title" % (where, i), 200), lines, slips))
     return out
+
+
+def line_count(n):
+    return "%d line%s" % (n, "" if n == 1 else "s")
+
+
+def range_words(r):
+    """Where a reader's range points, in words for the page."""
+    if not isinstance(r.get("path"), str):
+        return "a range that names no file"
+    start, end = r.get("start"), r.get("end")
+    lines = ("line %s" % start if start == end else "lines %s to %s" % (start, end)) if start is not None else "no lines"
+    return "%s, %s%s" % (r["path"], lines, " before the change" if r.get("side") == "old" else "")
 
 
 VERDICTS = ("confirmed", "not_confirmed", "wrong")
@@ -485,27 +506,34 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None):
     for d in judgement.get("dropped", []):
         shape(d, ("from", "id", "why"), "dropped", ("from", "id", "why"))
         dropped[d["from"], str(d["id"])] = text(d["why"], "dropped", 300)
-    not_points = []
+    not_points, slips = [], []
     for who, listed in (("first", firsts), ("second", seconds)):
-        for ident, title, lines in listed or []:
+        for ident, title, lines, bad in listed or []:
             if who == "second":
                 kept = [p for p in out_places if ident in p["second"]]
                 for p in kept:
-                    if not p["mine"] & lines:
+                    if lines and not p["mine"] & lines:
                         raise Refused("a place names second finding %s but shares no line with it" % ident)
             else:
                 kept = [p for p in out_places if p["mine"] & lines]
-            if not kept:
-                if (who, ident) not in dropped:
+            if not kept and (who, ident) not in dropped:
+                if lines:
                     raise Refused("%s reader's %s %r is in no place; keep it or drop it with a reason" % (who, ident, title))
+                raise Refused("%s reader's %s %r points at %s, which holds no changed line. Do not edit %s.json: %s in "
+                              "dropped with a reason" % (who, ident, title, range_words(bad[0]), who,
+                              "name it in the second list of the place it belongs to, or put it" if who == "second" else "put it"))
+            if bad:
+                slips.append({"who": who, "id": ident, "title": title, "where": [range_words(r) for r in bad],
+                              "kept": bool(kept)})
+            if not kept:
                 not_points.append({"who": who, "title": title, "why": dropped[who, ident]})
     if seconds is not None:
-        known = {i for i, _, _ in seconds}
+        known = {i for i, _, _, _ in seconds}
         for p in out_places:
             if set(p["second"]) - known:
                 raise Refused("a place names a second finding that does not exist")
     for p in out_places:
-        a = any(p["mine"] & lines for _, _, lines in firsts or [])
+        a = any(p["mine"] & lines for _, _, lines, _ in firsts or [])
         b = bool(p["second"])
         p["found"] = None if seconds is None or firsts is None else "both" if a and b else "second" if b else "first"
         del p["mine"]
@@ -672,7 +700,13 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None):
     # Skim always says why: each part with skim lines, and each sensitive server file there, has its own reason.
     reasons = judgement.get("skim_reasons", {})
     pieces = {"%s:%s" % (p["path"], p["name"]): p for p in facts["pieces"]}
-    shape(reasons, names + list(files) + list(pieces), "skim_reasons")
+    if not isinstance(reasons, dict):
+        raise Refused("skim_reasons must be an object of keys and sentences")
+    unknown = sorted(set(reasons) - set(names) - set(files) - set(pieces))
+    if unknown:
+        raise Refused("skim_reasons has keys this report does not take: %s. A key is the name of a part, the path of a "
+                      "changed file, or a function written path:name exactly as candidates.md lists it"
+                      % ", ".join(json.dumps(k) for k in unknown))
     # A changed function no place holds is named with why it needs no question, so that none is passed over unsaid.
     unasked = {}
     for key, p in pieces.items():
@@ -684,7 +718,23 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None):
     need = [row["name"] for row in by_part if row["skim"]] + sensitive + list(unasked)
     missing = [k for k in need if k not in reasons]
     if missing:
-        raise Refused("skim_reasons lacks %d entries: %s" % (len(missing), ", ".join(missing)))
+        # Say what each missing reason is about, so that it can be written without reading this code.
+        skims = {row["name"]: row["skim"] for row in by_part}
+        def wanted(key):
+            if key in unasked:
+                p = pieces[key]
+                return ("why this function needs no question, read from its own changed lines (%s); or put those lines "
+                        "in a place" % "; ".join("%s %s" % (side, ", ".join("%d-%d" % tuple(r) for r in p[side]))
+                                                for side in ("new", "old") if p[side]))
+            if key in skims:
+                return "why the rest of this part only needs skimming: %s to skim" % line_count(skims[key])
+            return ("why the lines to skim in this file about %s need no more: %s"
+                    % (" and ".join(files[key]["areas"]), line_count(sum(1 for (q, _, _), g in group.items() if q == key and g == "skim"))))
+
+        raise Refused("skim_reasons lacks %d %s. Add %s to skim_reasons in judgement.json under the exact key shown, "
+                      "each one sentence written by references/writing.md, and run page.py again:\n%s"
+                      % (len(missing), "entry" if len(missing) == 1 else "entries", "it" if len(missing) == 1 else "them",
+                         "\n".join("  %s: \"<%s>\"," % (json.dumps(k), wanted(k)) for k in missing)))
     # One sentence on two functions says nothing about either, and can call the larger change what only the smaller is.
     said = {}
     for key in unasked:
@@ -765,7 +815,7 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None):
         "binaries": [f["path"] for f in facts["files"] if f["binary"]],
         "pipeline_notes": [n["text"] for n in rules["pipeline_notes"]
                            if any(f["bucket"] == n["when_group"] and re.search(n["path"], f["path"]) for f in facts["files"])],
-        "links": links, "parts": by_part, "arrows": arrows, "not_points": not_points,
+        "links": links, "parts": by_part, "arrows": arrows, "not_points": not_points, "slips": slips,
         "sensitive_skim": sensitive, "unasked": listed, "walk": walk, "outside": outside_model, "second_ran": seconds is not None,
         "third_ran": verdicts is not None, "faults": sum(p["kind"] == "fault" or bool(p["third"] and p["third"]["verdict"] == "wrong") for p in out_places),
         "moved": sum(len(expand(f["moved_new"])) for f in facts["files"]),
