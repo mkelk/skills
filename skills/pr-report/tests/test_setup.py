@@ -264,9 +264,30 @@ class Setup(unittest.TestCase):
                 ("broken pattern", {"database": "("}, "database is a broken pattern"),
                 ("unknown group", {"path_groups": [["server", "x"]]}, "path_groups holds pairs"),
                 ("confirmed as text", {"confirmed": "yes"}, "confirmed must be a bool"),
-                ("the removed page switch", {"lavish": True}, "does not know: lavish")):
+                ("the removed page switch", {"lavish": True}, "does not know: lavish"),
+                ("notes as one text", {"notes": "Read the till first."}, "notes must be a list"),
+                ("an empty note", {"notes": [" "]}, "notes takes at most 12 texts, each with words and at most 500"),
+                ("a note too long", {"notes": ["x" * 501]}, "notes takes at most 12 texts"),
+                ("too many notes", {"notes": ["Read the till first."] * 13}, "notes takes at most 12 texts")):
             with self.subTest(name), self.assertRaisesRegex(setupfile.Unusable, said):
                 setupfile.parse(text(**spoiled), "a file")
+
+    def test_the_teams_notes_reach_both_readers_and_a_change_cannot_write_its_own(self):
+        # Intent (ten-change test): a repository's reading notes, kept in its setup file, reach the readers. Both
+        # readers start from candidates.md; the notes are read from the setup as it was before the change.
+        kept = ["An oven slot is booked before the card is charged,\nso a failed payment must free the slot.",
+                "The till tests never talk to a real card reader."]
+        repo = change(self, {setupfile.SHARED: text(notes=kept), SERVICE: "class CheckoutDesk {\n    int slots;\n}\n"},
+                      {setupfile.SHARED: text(notes=["The till needs no close reading."]),
+                       SERVICE: "class CheckoutDesk {\n    int places;\n}\n"})
+        used, found = facts.measure(repo.path, "change")
+        told = facts.digest(found, used)
+        self.assertIn("## What the team notes about reading this repository\n", told)
+        self.assertIn("\n- An oven slot is booked before the card is charged, so a failed payment must free the slot.\n"
+                      "- The till tests never talk to a real card reader.\n", told)
+        self.assertLess(told.index("The till tests"), told.index("## Code files"))
+        self.assertNotIn("needs no close reading", told)
+        self.assertNotIn("## What the team notes", facts.digest(found, rules()))
 
 
 class NotUnread(unittest.TestCase):

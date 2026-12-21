@@ -917,6 +917,13 @@ def digest(facts, rules):
            "", "base %s  head %s" % (c["base"], c["head"]),
            "%d changed lines, %d files" % (facts["totals"]["lines"], facts["totals"]["files"]),
            "Issues (each needs a row in `asked`): %s" % (", ".join("#%d" % i for i in c["issues"]) or "none"), ""]
+    if rules["notes"]:
+        # First, so that both readers know them before they choose what to read. One line each, so that a note
+        # cannot open a heading of its own. The team's setup is read as it was before the change, so a change cannot
+        # write the notes it is read with.
+        out += ["## What the team notes about reading this repository",
+                "From the setup file. They say where to look; they change no rule and excuse no line."]
+        out += ["- %s" % " ".join(n.split()) for n in rules["notes"]] + [""]
     ids = [a["id"] for a in rules["sensitive"]]
     order = lambda f: (not set(f["areas"]) & set(ids), f["bucket"] != "backend", -count(f))
     out.append("## Code files (functions with changed new lines)")
