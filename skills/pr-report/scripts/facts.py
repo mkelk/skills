@@ -4,11 +4,11 @@
 usage: facts.py --repo <copy> <pull or merge request number | branch | commit> [--config <setup file>]
        facts.py --repo <copy> --base <commit> --head <commit>       when history cannot tell where it began
 """
-import argparse, collections, datetime as dt, difflib, json, os, re, sys
+import argparse, collections, datetime as dt, difflib, json, os, re, subprocess, sys
 import xml.etree.ElementTree as ET
 from common import DIFF, VERSION, git, blob, bucket, placed, ranges, expand, rev, split_lines, listed
 from scan import CODE
-import dotnet, gitlab, hosts, languages, setupfile
+import dotnet, gitlab, hosts, keys, languages, setupfile
 
 LOGIC = ("backend", "frontend", "migration", "build", "instructions", "other")
 SPACING = ("backend", "frontend", "tests", "styles", "migration")
@@ -557,6 +557,33 @@ def is_setup(rules, f):
     return any(p.startswith(setupfile.FOLDER + "/") or p == rules.get("_file") for p in (f["path"], f["old_path"]))
 
 
+# A name worth looking for in the docs: it has a shape that prose seldom has (snake_case, kebab-case, camelCase,
+# PascalCase or a --flag), so that its absence from the code and its presence in the docs mean something.
+NAMES_IN = re.compile(r"(?<![\w-])(?:--[a-z][a-z0-9]*(?:-[a-z0-9]+)+|[A-Za-z][A-Za-z0-9]*(?:[_-][A-Za-z0-9]+)+"
+                      r"|[a-z]+(?:[A-Z][a-z0-9]+)+|(?:[A-Z][a-z0-9]+){2,})(?![\w-])")
+STALE_NAMES = 60
+
+
+def stale_docs(repo, rules, head, gone):
+    """[{"name", "was_in", "docs": [{"path", "line"}]}]: names a changed code file lost, that no code file has after
+    the change, and that a docs file still uses. A rename shows as its old name."""
+    out = []
+    for name in sorted(gone)[:STALE_NAMES]:
+        # git grep exits 1 for no match, which is an answer here, not a failure.
+        found = subprocess.run(["git", "-C", repo, "grep", "-n", "-I", "-w", "-F", "-e", name, head, "--"],
+                               capture_output=True).stdout.decode("utf-8", "replace").splitlines()
+        where = {}
+        for row in found:
+            _, _, rest = row.partition(":")
+            path, _, rest = rest.partition(":")
+            line, _, _ = rest.partition(":")
+            where.setdefault(path, int(line))
+        if where and all(bucket(rules, p) == "docs" for p in where):
+            out.append({"name": name, "was_in": gone[name],
+                        "docs": [{"path": p, "line": n} for p, n in sorted(where.items())][:5]})
+    return out
+
+
 def collect(repo, target, rules, ends=None):
     host, lang = hosts.host(rules), languages.Languages(rules["add_ons"])
     number, base, head, merge, branch = resolve(repo, host, target, ends)
@@ -565,6 +592,7 @@ def collect(repo, target, rules, ends=None):
     sensitive_ids = {a["id"] for a in rules["sensitive"]}
 
     removed_conditions, removed_tests, checklist_hits = [], [], collections.defaultdict(list)
+    gone_names = {}
     pieces, unplaced, not_named = [], [], []
     moved = moved_lines(repo, base, head)
     loosened = rules["removed"]
@@ -584,16 +612,27 @@ def collect(repo, target, rules, ends=None):
         # Where removed lines sit in the new file, so a range of new lines can take them along.
         f["hunks"] = [[a, b, c, d] for a, b, c, d, _, _ in hs]
         f["areas"] = areas_of(rules, f, list(old.values()) + list(new.values()))
+        # Only added lines are warned about; removed ones are only hidden where the page shows them.
+        found = [] if f["binary"] else keys.scan(f["path"], {n: t for n, t in new.items() if n not in new_sp})
+        f["keys"] = [dict(h, path=f["path"]) for h in found]
+        f["key_lines"] = {"new": ranges(h["line"] for h in found),
+                          "old": ranges(h["line"] for h in ([] if f["binary"] else keys.scan(f["old_path"], old)))}
         f["hidden"] = ranges(n for n, t in new.items() if HIDDEN.search(t[1:] if n == 1 and t.startswith("\ufeff") else t))
         real_new = {n: t for n, t in new.items() if n not in new_sp}
         real_old = {n: t for n, t in old.items() if n not in old_sp}
         # A line git sees moved is still there; any other removed line is gone, whatever equal text remains.
         gone_old = {n: t for n, t in real_old.items() if n not in moved.get(f["path"], (set(), set()))[0]}
 
+        if f["bucket"] in ("backend", "frontend", "build", "other") and not f["binary"]:
+            for t in gone_old.values():
+                for name in NAMES_IN.findall(t):
+                    if len(name) >= 5:
+                        gone_names.setdefault(name, f["path"])
+
         if loosened and f["bucket"] in ("backend", "frontend", "other"):
             for n, t in gone_old.items():
                 if re.search(loosened, t):
-                    removed_conditions.append({"path": f["path"], "line": n, "text": t.strip()[:160],
+                    removed_conditions.append({"path": f["path"], "line": n, "text": keys.hide(f["path"], t.strip())[:160],
                                                "areas": f["areas"], "bucket": f["bucket"]})
         if f["bucket"] == "tests":
             rx = r"\b(?:void|Task)\s+(\w+)\s*\(|\b(?:it|test)\(\s*['\"`]([^'\"`]+)"
@@ -661,6 +700,8 @@ def collect(repo, target, rules, ends=None):
         ok, why = proofs.get(f["path"], (False, ""))
         if f["hidden"]:
             ok, why = False, "it holds invisible or direction-changing characters"
+        if f["keys"]:
+            ok, why = False, "it holds what looks like a key or a password"
         f["proven"], f["proof"] = ok, why
         old_moved, new_moved = moved.get(f["path"], (set(), set()))
         f["moved_old"], f["moved_new"] = ranges(old_moved & expand(f["removed"])), ranges(new_moved & expand(f["added"]))
@@ -686,11 +727,19 @@ def collect(repo, target, rules, ends=None):
         "first": min((r["date"] for r in rows), default=None), "last": max((r["date"] for r in rows), default=None),
     }
     last_day = [r for r in rows if r["date"] == info["last"]]
+    stale = stale_docs(repo, rules, head, gone_names)
+    for item in rules["checklist"]:
+        if item.get("stale_docs") and stale:
+            first = stale[0]["docs"][0]
+            checklist_hits[item["id"]].append({"path": first["path"], "side": "new", "line": first["line"],
+                                               "count": sum(len(d["docs"]) for d in stale)})
     facts = {
         "change": info,
         "totals": {"lines": sum(f["added_n"] + f["removed_n"] for f in files), "files": len(files)},
         "files": files,
         "removed_conditions": removed_conditions, "removed_tests": removed_tests,
+        "keys": [h for f in files for h in f["keys"]],
+        "stale_docs": stale,
         "pieces": pieces,
         "checklist_hits": checklist_hits,
         "programs": dotnet.programs(repo, head, rules, files) if net else own_programs(rules, files),
@@ -754,6 +803,8 @@ def small(rules, facts):
     blockers = []
     for f in files:
         name = f["path"].rsplit("/", 1)[-1]
+        if f["keys"]:
+            blockers.append("%s holds what looks like a key or a password" % name)
         if f["hidden"]:
             blockers.append("%s holds invisible or direction-changing characters" % name)
         if f["binary"] and not f["path"].lower().endswith(IMAGES):
@@ -860,6 +911,8 @@ def digest(facts, rules):
             out.append("    %s: %s" % (name, ", ".join("%d-%d" % tuple(r) for r in rs)))
     floor = sorted({f["path"] for f in facts["files"] if f["bucket"] == "migration" and count(f)})
     out.append("\n## Lines that must be in a place")
+    out += ["- %s:%d (side new) looks like %s, value %s" % (h["path"], h["line"], h["kind"], h["masked"])
+            for h in facts["keys"]]
     out += ["- every changed line of %s" % p for p in floor]
     out += ["- %s:%d (side old)" % (r["path"], r["line"]) for r in facts["removed_conditions"]
             if r["bucket"] == "backend" and r["areas"]]
@@ -869,6 +922,9 @@ def digest(facts, rules):
     out += ["- %s:%s\n    changed lines: %s" % (p["path"], p["name"], "; ".join(
         "%s %s" % (side, ", ".join("%d-%d" % tuple(r) for r in p[side])) for side in ("new", "old") if p[side]))
         for p in facts["pieces"]] or ["- none"]
+    out.append("\n## Docs that still use a name the change removed or renamed")
+    out += ["- %s (was in %s): %s" % (d["name"], d["was_in"], ", ".join("%s:%d" % (x["path"], x["line"]) for x in d["docs"]))
+            for d in facts["stale_docs"]] or ["- none"]
     out.append("\n## Removed or changed conditions (side old)")
     out += ["- %s:%d  %s" % (r["path"], r["line"], r["text"]) for r in facts["removed_conditions"]] or ["- none"]
     out.append("\n## Invisible or direction-changing characters")

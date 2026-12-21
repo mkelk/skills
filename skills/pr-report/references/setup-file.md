@@ -60,6 +60,9 @@ listed in the report, and the whole change is then not called fine to approve un
 - `paths` with `path_is_enough`: a matching file counts even when no line matches `content`.
 - `removed`: lines taken out that match. The first item with `removed` also defines what counts as a removed
   condition, so give it the words that guard things in this repository's languages.
+- `stale_docs`: set to `true`, the item is raised by a fixed rule, not by `content` or `paths`: when a name the change
+  removed or renamed is gone from every code file and a docs file still uses it. `candidates.md` lists the names and
+  the docs lines.
 - `groups`: only files of these path groups.
 - `tests`: the item looks at test files too, and a hit keeps a small change from being approved unread. `added` is the
   pattern for added lines when it differs from `content`.

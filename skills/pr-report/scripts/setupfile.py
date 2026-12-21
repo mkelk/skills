@@ -33,7 +33,8 @@ AREA_FIELDS = {"id": (str, True), "name": (str, True), "paths": (str, True), "co
                "measure": (str, False), "high_from": (int, False), "lasting": (bool, False), "tip": (str, False)}
 ITEM_FIELDS = {"id": (str, True), "title": (str, True), "question": (str, True), "paths": (str, False),
                "content": (str, False), "removed": (str, False), "added": (str, False), "groups": (list, False),
-               "content_anywhere": (bool, False), "path_is_enough": (bool, False), "tests": (bool, False)}
+               "content_anywhere": (bool, False), "path_is_enough": (bool, False), "tests": (bool, False),
+               "stale_docs": (bool, False)}
 NOTE_FIELDS = {"when_group": (str, True), "path": (str, True), "text": (str, True)}
 
 
