@@ -46,12 +46,22 @@ notice is beside them). Keep the guide true to this README when either changes.
 
 ## What to know
 
-- Claude writes the report in plain words for someone who has not read the change. `references/writing.md` holds
-  the rules.
+- Claude writes the report in plain words for someone who has not read the change: whole sentences that start with
+  who does what, and each claim exactly as strong as its evidence. `references/writing.md` holds the rules, and the
+  page follows them too.
+- The page can show one group at a time. Click lines in points, to skim or unread under the bar, and each part shows
+  only its lines in that group. Each count in the table, and each file's count, opens those lines in that part; a part
+  lists its points as buttons, and one click opens a point with its code. At most 200 rows per group show in a part,
+  and the page names the files that hold the rest.
 - A setup that no person has confirmed on sample changes never calls a whole change fine to approve unread.
 - The team's setup file is read as it was before the change it judges, so a pull request cannot loosen its own
   rules.
 - The page holds code excerpts. Keep it on the computer unless the setup says it may leave.
+
+## Credits
+
+pr-report is clearly inspired by [Infinitary](https://github.com/infinitary-labs/infinitary-apps) and the
+[lavish-axi](https://github.com/kunchenguid/lavish-axi) skill.
 
 ## Tests
 
