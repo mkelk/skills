@@ -30,15 +30,21 @@ Read that page before your own reading.
 ## The setup file
 
 Each repository has one data-only setup file that says how its files are grouped, what is sensitive and what to ask.
-It is looked for in this order: `--config`; your private one (`pr-report/config.json` in the git common directory,
-where `{"use": "<path>"}` points elsewhere); the team's shared `.pr-report/config.json`, read **as it was before the
-change**, so a change cannot loosen the rules that judge it.
+It lives in the repository as `.config/pr-report/config.json`, committed, so that the whole team gets the same
+reports. It is looked for in this order:
+
+1. `--config <path>`: a setup file kept anywhere.
+2. The team's `.config/pr-report/config.json`, read **as it was before the change**, so a change cannot loosen the
+   rules that judge it.
+3. Only when the repository had none before the change: a private fallback, `pr-report/config.json` in the git common
+   directory, where `{"use": "<path>"}` points elsewhere. A change that adds the team's file is still judged by it.
 
 **With none, make no report.** `facts.py` stops with exit status 3; read `references/setup.md` and start the talk.
 Do not invent a setup, and do not write one without the person's answers.
 
-Exit status 4 means a setup exists and the change began before it. Do not start the talk: name the newer file and ask
-whether to measure the change with it through `--config`, as the script prints.
+Exit status 4 means a setup exists but was not there to judge this change: the change began before it, or it is saved
+in the working copy and not committed yet. Do not start the talk: say which, and ask whether to measure the change
+with it through `--config`, as the script prints.
 
 ## Steps
 

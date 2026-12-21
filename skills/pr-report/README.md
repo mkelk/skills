@@ -27,8 +27,10 @@ usage counts off and publishing blocked, and needs Node 22 or newer.
 - **The skill**: measuring, two independent readings, a check that refuses anything that does not hold, and the page.
 - **Add-ons**: GitLab and GitHub for finding and linking a change; .NET and TypeScript for naming functions. Any other
   language still works, without function names.
-- **One setup file per repository**, data only. Without one there is no report: a short talk makes it, looking at the
-  repository first and asking only what the code cannot show.
+- **One setup file per repository**, data only, committed as `.config/pr-report/config.json` so that the whole team
+  gets the same reports. Without one there is no report: a short talk makes it, looking at the repository first and
+  asking only what the code cannot show, and ends by proposing to commit it. A setup given with `--config` is used
+  instead, and a private one kept on one computer is used only where the repository has none.
 
 ## Install
 
@@ -47,7 +49,8 @@ notice is beside them). Keep the guide true to this README when either changes.
 - Claude writes the report in plain words for someone who has not read the change. `references/writing.md` holds
   the rules.
 - A setup that no person has confirmed on sample changes never calls a whole change fine to approve unread.
-- A shared setup file is read as it was before the change it judges.
+- The team's setup file is read as it was before the change it judges, so a pull request cannot loosen its own
+  rules.
 - The page holds code excerpts. Keep it on the computer unless the setup says it may leave.
 
 ## Tests

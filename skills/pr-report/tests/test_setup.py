@@ -42,6 +42,14 @@ def rules(**changes):
     return setupfile.parse(text(**changes), "given with --config")
 
 
+def keep_private(repo, content):
+    """A person's own setup, where the skill keeps one: in the git common directory, never committed."""
+    mine = os.path.join(repo.path, ".git", "pr-report")
+    os.makedirs(mine)
+    with open(os.path.join(mine, "config.json"), "w", encoding="utf-8") as f:
+        f.write(content)
+
+
 def shown(test, repo, found, used, judged):
     model = check.build(found, judged, repo.path, used)
     page.remember(model, folder(test))
@@ -170,8 +178,8 @@ class Setup(unittest.TestCase):
 
     def test_a_change_cannot_loosen_the_rules_that_judge_it(self):
         # Intent: a shared setup file is read as it was before the change, and editing it is a point of its own.
-        repo = change(self, {".pr-report/config.json": text(), SERVICE: "class CheckoutDesk {\n    int slots;\n}\n"},
-                      {".pr-report/config.json": text(sensitive=[]), SERVICE: "class CheckoutDesk {\n    int places;\n}\n"})
+        repo = change(self, {setupfile.SHARED: text(), SERVICE: "class CheckoutDesk {\n    int slots;\n}\n"},
+                      {setupfile.SHARED: text(sensitive=[]), SERVICE: "class CheckoutDesk {\n    int places;\n}\n"})
         used, found = facts.measure(repo.path, "change")
         till = next(f for f in found["files"] if f["path"] == SERVICE)
         self.assertEqual(till["areas"], ["money"])
@@ -185,10 +193,7 @@ class Setup(unittest.TestCase):
     def test_a_private_pointer_into_the_working_copy_is_read_from_before_the_change(self):
         # Intent: a person may point their private setup at a tracked file, and the change still cannot edit its judge.
         repo = change(self, {"team.json": text(name="before")}, {"team.json": text(name="after")})
-        private = os.path.join(repo.path, ".git", "pr-report")
-        os.makedirs(private)
-        with open(os.path.join(private, "config.json"), "w", encoding="utf-8") as f:
-            json.dump({"use": os.path.join(repo.path, "team.json")}, f)
+        keep_private(repo, json.dumps({"use": os.path.join(repo.path, "team.json")}))
         used, found = facts.measure(repo.path, "change")
         self.assertEqual(used["name"], "before")
         self.assertIn("the change edits the report's own setup file", found["gates"])
@@ -198,28 +203,59 @@ class Setup(unittest.TestCase):
         # without the person asking for it.
         repo = change(self, {"Bakery/menu.py": "a\n"}, {"Bakery/menu.py": "b\n"})
         repo.git("checkout", "-q", "master")
-        repo.commit("add the setup", {".pr-report/config.json": text()})
+        repo.commit("add the setup", {setupfile.SHARED: text()})
         out = os.path.join(folder(self), "work")
         result = run("change", "--repo", repo.path, "--out", out)
         self.assertEqual(result.returncode, 4)
-        self.assertIn("git show <main branch>:.pr-report/config.json", result.stdout)
+        self.assertIn("git show <main branch>:" + setupfile.SHARED, result.stdout)
         self.assertFalse(os.path.exists(out))
 
-    def test_a_private_setup_comes_before_the_shared_one(self):
-        # Intent: one person's own setup is used without touching the team's.
-        repo = change(self, {".pr-report/config.json": text(name="team")},
-                      {"Bakery/menu.py": "b\n", ".pr-report/config.json": text(name="team", sensitive=[])})
-        private = os.path.join(repo.path, ".git", "pr-report")
-        os.makedirs(private)
-        with open(os.path.join(private, "config.json"), "w", encoding="utf-8") as f:
-            f.write(text(name="mine"))
+    def test_the_teams_committed_setup_comes_before_a_private_one(self):
+        # Intent, from the person who asked for it: the setup lives in the repository, in .config/pr-report/, so
+        # that every member of the team shares it, not one developer alone.
+        repo = change(self, {".config/pr-report/config.json": text(name="team")}, {"Bakery/menu.py": "b\n"})
+        keep_private(repo, text(name="mine"))
+        used, _ = facts.measure(repo.path, "change")
+        self.assertEqual((used["name"], used["_origin"]), ("team", "shared, as it was before the change"))
+
+    def test_a_private_setup_is_used_when_the_repository_has_none(self):
+        # Intent: a person can still keep a setup outside the repository, for a repository whose team has none.
+        repo = change(self, {"Bakery/menu.py": "a\n"}, {"Bakery/menu.py": "b\n"})
+        keep_private(repo, text(name="mine"))
         used, found = facts.measure(repo.path, "change")
         self.assertEqual(used["name"], "mine")
         judged = plain(skim_reasons={"Desk": "Seen.", "Bakery/menu.py": "Seen."},
                        radar={k: {"why": "Seen."} for k in check.directions(used)})
-        html = shown(self, repo, found, used, judged)
-        self.assertNotIn("as they were before the change", html)
-        self.assertIn("as it is on disk now (private)", html)
+        self.assertIn("setup <code>%s</code> (private)" % used["_version"], shown(self, repo, found, used, judged))
+
+    def test_a_change_that_adds_the_teams_setup_is_judged_by_the_private_one(self):
+        # Intent: a pull request cannot bring in looser rules by adding the team's setup file where a private one
+        # judged before; the new file is a point of its own.
+        repo = change(self, {SERVICE: "class CheckoutDesk {\n    int slots;\n}\n"},
+                      {setupfile.SHARED: text(name="team", sensitive=[]),
+                       SERVICE: "class CheckoutDesk {\n    int places;\n}\n"})
+        keep_private(repo, text(name="mine"))
+        used, found = facts.measure(repo.path, "change")
+        self.assertEqual(used["name"], "mine")
+        self.assertEqual(next(f for f in found["files"] if f["path"] == SERVICE)["areas"], ["money"])
+        self.assertIn("the change edits the report's own setup file", found["gates"])
+
+    def test_a_setup_saved_but_not_committed_is_not_mistaken_for_none(self):
+        # Intent: right after the setup talk saves the team's file, a report says how to use it instead of
+        # starting the talk again, and the command it prints makes the report.
+        repo = change(self, {"Bakery/menu.py": "a\n"}, {"Bakery/menu.py": "b\n"})
+        saved = os.path.join(repo.path, setupfile.SHARED)
+        os.makedirs(os.path.dirname(saved))
+        with open(saved, "w", encoding="utf-8") as f:
+            f.write(text())
+        out = os.path.join(folder(self), "work")
+        result = run("change", "--repo", repo.path, "--out", out)
+        self.assertEqual(result.returncode, 4)
+        self.assertIn("Do not start the setup talk", result.stdout)
+        self.assertFalse(os.path.exists(out))
+        given = result.stdout.rsplit("--config ", 1)[1].strip()
+        self.assertEqual(os.path.realpath(given), os.path.realpath(saved))
+        self.assertEqual(run("change", "--repo", repo.path, "--out", out, "--config", given).returncode, 0)
 
     def test_a_setup_that_would_be_misread_stops_with_what_is_wrong(self):
         # Intent: a broken pattern or an unknown field stops with a clear message instead of quietly doing less.

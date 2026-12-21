@@ -1,8 +1,8 @@
 # Every field of a setup file
 
-One JSON object. It holds data only. An unknown field, a missing needed field or a broken pattern stops the run with a
-message that names it. Patterns are Python regular expressions; path patterns are searched, so anchor them with `^`
-where that matters.
+One JSON object, committed in the repository as `.config/pr-report/config.json`. It holds data only. An unknown
+field, a missing needed field or a broken pattern stops the run with a message that names it. Patterns are Python
+regular expressions; path patterns are searched, so anchor them with `^` where that matters.
 
 | Field | Needed | What it holds |
 |---|---|---|
