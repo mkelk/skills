@@ -263,7 +263,8 @@ class Setup(unittest.TestCase):
                 ("unknown field", {"sensitiv": []}, "does not know: sensitiv"),
                 ("broken pattern", {"database": "("}, "database is a broken pattern"),
                 ("unknown group", {"path_groups": [["server", "x"]]}, "path_groups holds pairs"),
-                ("confirmed as text", {"confirmed": "yes"}, "confirmed must be a bool")):
+                ("confirmed as text", {"confirmed": "yes"}, "confirmed must be a bool"),
+                ("the removed page switch", {"lavish": True}, "does not know: lavish")):
             with self.subTest(name), self.assertRaisesRegex(setupfile.Unusable, said):
                 setupfile.parse(text(**spoiled), "a file")
 

@@ -716,7 +716,7 @@ def build(facts, judgement, repo, rules, first=None, second=None):
                   {"source": "none", "why": (facts.get("gitlab") or {}).get("why") or "no GitLab text was read for this report"},
         "label": host.label(change["number"]) if change["number"] else "Branch %s" % change["branch"],
         "change_url": host.change_url(change["number"]) if change["number"] else "",
-        "report_may_leave": rules["report_may_leave"], "lavish": rules["lavish"], "setup": facts["setup"], "setup_changed": facts["setup_changed"],
+        "report_may_leave": rules["report_may_leave"], "setup": facts["setup"], "setup_changed": facts["setup_changed"],
         "unplaced": facts["unplaced"], "not_named": facts["not_named"],
     }
 
