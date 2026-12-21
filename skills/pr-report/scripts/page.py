@@ -674,7 +674,7 @@ def body(m):
                   'against it.%s The points still need your answer.</p>' % (e(m["small"]["reason"]), " No test changed with it." if m["untested"] else "")
                   if m["whole"] else '<p class="warn">The report does not call this change fine to approve unread, because %s.</p>'
                   % e("; ".join(m["gates"]))
-                  if m["gates"] and m["small"]["ok"] else ""))
+                  if m["gates"] and m["small"]["ok"] else "") + "".join('<p class="warn">%s</p>' % e(w["text"]) for w in m["warnings"]))
     out.append('<div class="work"><section id="points">%s</section>' % "".join(point_html(numbers[x["id"]], x) for x in asked))
     out.append(gitlab_section(m["gitlab"], c["head"]))
     out.append('<section id="earlier" hidden><h2>Answers from an earlier report whose point is gone</h2><p class="sub">Each one '

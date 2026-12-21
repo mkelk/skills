@@ -738,6 +738,76 @@ class PartTable(InBrowser):
                          "function(d){return d.open}))", two_parts())
         self.assertEqual(seen, ["true", "true", "true"])
 
+WEB = "Bakery.Web/Checkout.tsx"
+WEB_BEFORE = ("export function applyDiscount(total: number) {\n  return total - 1;\n}\n\n"
+              "export function label(name: string) {\n  return name;\n}\n")
+WEB_AFTER = WEB_BEFORE.replace("total - 1", "total - 2").replace("return name;", "return name.trim();")
+
+
+def big_file(rows):
+    return "class Recipes {\n" + "".join("    int Step%d() { return %d; }\n" % (i, i) for i in range(rows)) + "}\n"
+
+
+class RoundOne(unittest.TestCase):
+    """Intent: what the first ten reports taught, built into the engine (web code, big new files, a name in a pattern)."""
+
+    def setUp(self):
+        self.work = tempfile.mkdtemp(prefix="report-kept-")
+        self.addCleanup(shutil.rmtree, self.work)
+
+    def build(self, repo, given):
+        return check.build(measured(repo), given, repo.path, shop())
+
+    def test_changed_web_functions_in_a_sensitive_area_are_listed_and_need_a_reason(self):
+        repo = change(self, {WEB: WEB_BEFORE}, {WEB: WEB_AFTER})
+        found = measured(repo)
+        self.assertEqual([(p["path"], p["name"], p["new"]) for p in found["pieces"]],
+                         [(WEB, "applyDiscount", [[2, 2]]), (WEB, "label", [[6, 6]])])
+        self.assertIn("- %s:applyDiscount\n    changed lines: new 2-2" % WEB, facts.digest(found, shop()))
+        given = plain(skim_reasons={"Desk": "Seen.", WEB: "Seen as one file."})
+        with self.assertRaisesRegex(check.Refused, "2 entries: %s:applyDiscount, %s:label$" % (WEB, WEB)):
+            self.build(repo, given)
+        given["skim_reasons"].update({WEB + ":applyDiscount": "Takes two off instead of one.",
+                                      WEB + ":label": "Trims the name shown."})
+        self.build(repo, given)
+
+    def test_a_web_file_in_a_sensitive_area_needs_its_own_reason_to_skim(self):
+        repo = change(self, {WEB: WEB_BEFORE}, {WEB: WEB_AFTER})
+        given = plain(skim_reasons={"Desk": "Seen.", WEB + ":applyDiscount": "Takes two off instead of one.",
+                                              WEB + ":label": "Trims the name shown."})
+        with self.assertRaisesRegex(check.Refused, "lacks 1 entries: %s$" % WEB):
+            self.build(repo, given)
+
+    def test_a_new_code_file_of_two_hundred_added_lines_needs_a_place(self):
+        path = "Bakery.Core/Recipes.cs"
+        repo = change(self, {}, {path: big_file(199)})
+        self.assertEqual(measured(repo)["files"][0]["added_n"], 201)
+        with self.assertRaisesRegex(check.Refused, "200 or more added lines.*: %s$" % path):
+            self.build(repo, plain())
+        given = plain(places=judgement()["places"])
+        given["places"][0].update(ranges=[{"path": path, "start": 2, "end": 9}], proof=[{"path": path, "line": 2}])
+        self.build(repo, given)
+
+    def test_a_new_code_file_just_under_the_limit_needs_none(self):
+        repo = change(self, {}, {"Bakery.Core/Recipes.cs": big_file(197)})
+        self.assertEqual(measured(repo)["files"][0]["added_n"], 199)
+        self.build(repo, plain())
+
+    def test_a_sensitive_area_with_most_of_the_code_is_warned_about_in_the_list_and_on_the_page(self):
+        repo = till_change(self)
+        found = measured(repo)
+        self.assertEqual([(w["area"], w["lines"], w["total"]) for w in found["warnings"]], [("money", 4, 4)])
+        self.assertIn("takes in 4 of the change's 4 changed code lines, more than half", facts.digest(found, shop()))
+        model = check.build(found, judgement(), repo.path, shop())
+        page.remember(model, self.work)
+        self.assertIn("A word in its pattern in the setup file may be the product&#x27;s or company&#x27;s name", page.render(model))
+
+    def test_no_warning_when_a_sensitive_area_has_half_or_less(self):
+        repo = change(self, {SERVICE: OLD, RECIPE: big_file(2)}, {SERVICE: NEW, RECIPE: big_file(12)})
+        found = measured(repo)
+        self.assertEqual(found["warnings"], [])
+        self.assertIn("## Sensitive areas that take in most of the change's code\n- none", facts.digest(found, shop()))
+
 
 if __name__ == "__main__":
     unittest.main()
