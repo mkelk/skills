@@ -298,7 +298,7 @@ cd Ghost</code></pre>
 
 <ol class="steps">
   <li><p><b>Pick one repository and one person.</b> Choose a repository where review is slow and a few areas, such as payments, access or personal data, clearly matter more than the rest.</p></li>
-  <li><p><b>Run the setup talk.</b> <code>/pr-report setup</code> first scans the repository and then asks up to six short questions, each with a proposal: what hurts most if it goes wrong, which kinds of users see different things, what may be skipped, whether small changes elsewhere may be called fine unread, whether a report may be shown to others, and whether to ask Claude on the page.</p></li>
+  <li><p><b>Run the setup talk.</b> <code>/pr-report setup</code> first scans the repository and then asks up to five short questions, each with a proposal: what hurts most if it goes wrong, which kinds of users see different things, what may be skipped, whether small changes elsewhere may be called fine unread, and whether a report may be shown to others.</p></li>
   <li><p><b>Confirm it on sample changes.</b> The talk sorts three finished changes and shows you the sorting. You correct what looks wrong. Only then is the setup marked confirmed.</p></li>
   <li><p><b>Test it on ten merged changes.</b> Run reports on changes that merged months ago and compare with what later had to be fixed. This is the cheapest honest check of whether the points land where the problems were. Fix the setup, not the report.</p></li>
   <li><p><b>Commit the setup.</b> The talk saves it in the repository as <code>.config/pr-report/config.json</code> and offers to commit it. Once it is merged, every reviewer gets the same sorting, and a change to the rules goes through review like any other change. While one person is still trying the skill, the setup can stay private on their computer instead; it is used only until the team commits one. Several repositories each get their own file; the agent never invents one.</p></li>
@@ -321,10 +321,6 @@ cd Ghost</code></pre>
 <p>The full list of fields is in <a href="references/setup-file.md"><code>references/setup-file.md</code></a>. <code>python3 scripts/setupfile.py check &lt;file&gt;</code> tells you whether a file is usable.</p>
 </details>
 
-<details>
-<summary>Ask Claude from the report page (optional)</summary>
-<p>With <code>"lavish": true</code> in the setup, you can mark a place on the open report and ask Claude about it, and the page updates with your answers kept. It uses a pinned version of the free <a href="https://github.com/kunchenguid/lavish-axi">Lavish</a> program on your own computer, with usage counts off and publishing blocked, and needs Node 22 or newer. It is off unless the setup switches it on.</p>
-</details>
 </section>
 
 <section id="limits">

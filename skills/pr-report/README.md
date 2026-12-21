@@ -15,13 +15,6 @@ It reads git history only and writes nothing to the code host.
 reviewing is the bottleneck, how to try it with `npx skills add mkelk/skills --skill pr-report`, and a finished
 report on a real Ghost change. It is one file that opens in any browser.
 
-## Asking from the page
-
-With `"lavish": true` in the setup file, the report can also be opened in
-[Lavish](https://github.com/kunchenguid/lavish-axi): mark a place, ask Claude, and the open page updates with your
-answers kept. It is off unless the setup file switches it on. It runs one pinned version on this computer only, with
-usage counts off and publishing blocked, and needs Node 22 or newer.
-
 ## Three layers
 
 - **The skill**: measuring, two independent readings, a check that refuses anything that does not hold, and the page.
@@ -70,12 +63,10 @@ notice is beside them). Keep the guide true to this README when either changes.
 
 ## Credits
 
-pr-report is clearly inspired by [Infinitary](https://github.com/infinitary-labs/infinitary-apps) and the
-[lavish-axi](https://github.com/kunchenguid/lavish-axi) skill.
+pr-report is clearly inspired by [Infinitary](https://github.com/infinitary-labs/infinitary-apps).
 
 ## Tests
 
     python3 -m unittest discover -s skills/pr-report/tests
 
-The tests that open the page need a Chromium browser and are skipped without one. The test that tries to publish
-needs Lavish's pinned version in npm's cache (run `ask.py` once) and is skipped without it.
+The tests that open the page need a Chromium browser and are skipped without one.

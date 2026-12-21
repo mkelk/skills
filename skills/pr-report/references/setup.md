@@ -28,7 +28,6 @@ summary by `references/writing.md`. Follow the answers.
 | What may be skipped without reading? | The generated files you found |
 | May a report say that a small change outside those areas is fine to approve without reading it? It starts doing so once you have confirmed this setup at the end of the talk. | Yes, up to 30 changed lines of code (proposal). Or never |
 | May a report ever be shown to others? A report contains pieces of your code. | "No, reports are for me only" (proposal). Or "Yes, I may share one with a colleague or upload it" |
-| Do you want to click a place on the report page and ask Claude right there? It needs the free program Lavish, which is fetched the first time, and Node 22. | "No, I ask in the terminal" (proposal). Or "Yes, also on the page" |
 
 Do not ask about the sorting of changes yet: it depends on these answers, and it gets an ask of its own in step 4.
 

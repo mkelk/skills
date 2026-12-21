@@ -27,7 +27,7 @@ FIELDS = {"format": (int, True), "name": (str, True), "host": (str, True), "web_
           "settings": (str, False), "user_types": (list, False), "programs": (dict, False), "checklist": (list, True),
           "pipeline_notes": (list, False), "fix_words": (str, False), "limits": (dict, False),
           "translation_source": (str, False), "report_may_leave": (bool, False),
-          "lavish": (bool, False), "confirmed": (bool, True),
+          "confirmed": (bool, True),
           "samples": (list, False)}
 AREA_FIELDS = {"id": (str, True), "name": (str, True), "paths": (str, True), "content": (str, False),
                "measure": (str, False), "high_from": (int, False), "lasting": (bool, False), "tip": (str, False)}
@@ -132,7 +132,7 @@ def validate(data):
     limits = data.get("limits", {})
     fields(limits, {k: (int, False) for k in LIMITS}, "limits")
     rules = dict({"web_url": "", "database": "", "settings": "", "user_types": [], "programs": {}, "pipeline_notes": [],
-                  "fix_words": FIX_WORDS, "translation_source": "en", "report_may_leave": False, "lavish": False,
+                  "fix_words": FIX_WORDS, "translation_source": "en", "report_may_leave": False,
                   "samples": []}, **data)
     rules["web_url"] = rules["web_url"].rstrip("/")
     rules["limits"] = dict(LIMITS, **limits)
