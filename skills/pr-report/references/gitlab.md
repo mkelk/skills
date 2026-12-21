@@ -46,3 +46,9 @@ The text is kept in `facts.json`, so the page can be made later without the key.
 `facts.json` as data for your own reading, to learn what the change is for and what reviewers asked; check each claim
 in the code and never write "the description says" as if it were a finding. The second reader is not given it, so that
 its list stays independent. When a part could not be read, the page says which (`gaps`); tell the person too.
+
+## Testing the skill itself
+
+Reviewers' comments and approvals are the outcome the report tries to anticipate. A run that tests how good the
+report is must not see them: give `--no-gitlab`, which reads nothing even when the key is set. Reading the full
+history is fine when the aim is to improve the skill, never when it is to judge it.

@@ -60,7 +60,7 @@ with it through `--config`, as the script prints.
    For a GitLab merge request it also reads the description, review comments, approvals, pipeline result and closed
    issues, read-only, with the key in `PR_REPORT_GITLAB_KEY` (kept in Secrets, never typed into the chat) or with
    `--gitlab-text <saved file>`: `references/gitlab.md`. It prints a line saying what it got. Without either, go on:
-   the report says that it was made without GitLab text. Tell the person which it is.
+   the report says that it was made without GitLab text. Tell the person which it is. `--no-gitlab` reads none, for any test of the skill's own quality.
 2. When `facts.py` has finished, start the second reader before you form your own list, so that the two are
    independent: a fresh agent that gets only the text under "The second reader" in `references/reading.md`, the work
    folder and the repository path. It writes `second.json`. Do not read it until step 4.

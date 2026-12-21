@@ -166,5 +166,24 @@ class OnThePage(unittest.TestCase):
         self.assertEqual("none", model["gitlab"]["source"])
 
 
+class Command(unittest.TestCase):
+    def test_no_gitlab_reads_nothing_even_with_a_key_set(self):
+        # Intent (captain): a test of the skill's quality must not see reviewers' comments.
+        import subprocess, tempfile
+        repo = till_change(self)
+        fake = Fake(self)
+        cfg = dict(json.load(open(os.path.join(HERE, "fixtures", "shop.json"))), web_url=fake.host.web)
+        work = tempfile.mkdtemp(prefix="report-nogl-")
+        self.addCleanup(__import__("shutil").rmtree, work)
+        conf = os.path.join(work, "c.json")
+        json.dump(cfg, open(conf, "w"))
+        r = subprocess.run([sys.executable, os.path.join(HERE, "..", "scripts", "facts.py"), "--repo", repo.path,
+                            "--config", conf, "--out", os.path.join(work, "w"), "--no-gitlab", "change"],
+                           capture_output=True, text=True, env=dict(os.environ, **{gitlab.KEY_ENV: KEY}))
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("none, because it was asked not to read any", r.stdout)
+        self.assertEqual([], fake.seen)
+
+
 if __name__ == "__main__":
     unittest.main()
