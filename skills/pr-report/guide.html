@@ -136,7 +136,7 @@ footer { border-top: 1px solid var(--line); margin-top: 48px; padding-top: 18px;
 <ul class="cards">
   <li><b>Aimed attention</b>Every changed line lands in one of three piles, and the close pile comes with questions and proof.</li>
   <li><b>A verdict from a fixed rule</b>The page shows <i>Not known yet</i>, <i>Do not approve yet</i> or <i>You can approve</i>. Claude never sets it; your answers do.</li>
-  <li><b>Reads history only</b>It needs git and Python. It sends nothing and writes nothing to GitHub or GitLab.</li>
+  <li><b>Reads history, and only reads</b>It needs git and Python. It writes nothing to GitHub or GitLab. For a GitLab merge request it can also read the description, comments, approvals and pipeline with a read-only key, or from a saved file.</li>
   <li><b>One setup per repository</b>A short talk records what hurts most in <em>your</em> code. The team commits it, so every reviewer gets the same report.</li>
 </ul>
 </section>
@@ -223,7 +223,7 @@ cd Ghost</code></pre>
 <ul>
   <li>The method sends the change to two readers who do not see each other's list, and the page says which points both raised. The example report shows one reader's list.</li>
   <li>For the Stripe points we read Stripe's page on held subscription changes. No code was run and nothing was tried against Stripe.</li>
-  <li>The report is made from code history alone. It did not see the pull request's discussion, the pipeline or the screens running.</li>
+  <li>The report is made from code history alone, because it was made without a GitLab key. It did not see the pull request's discussion, the pipeline or the screens running. With a read-only GitLab key, a merge request's text is read too and shown in its own section.</li>
   <li>The report quotes short pieces of Ghost's code. Ghost is MIT licensed; its notice is in <a href="example/GHOST-LICENSE.txt"><code>example/GHOST-LICENSE.txt</code></a>.</li>
 </ul>
 </details>
@@ -286,7 +286,7 @@ cd Ghost</code></pre>
 <tr><td>A pull request loosens the rules that judge it</td><td>The team's setup file is read as it was <em>before</em> the change, so a pull request is judged by the rules it started with, not the ones it brings. A change to the setup file is always a point of its own.</td></tr>
 <tr><td>It leaks code</td><td>It reads git history only and sends nothing. The page contains code excerpts, so the setup says whether a report may leave the computer; by default it may not.</td></tr>
 <tr><td>The report is hard to follow</td><td>Claude writes for a reader who has not read the change: explain a thing before naming it, and keep a denial or a "could not find out" where it belongs.</td></tr>
-<tr><td>It asks me to trust a black box</td><td>The report starts by saying what Claude did not see: it ran no tests, and it did not read the discussion, approvals or pipeline results.</td></tr>
+<tr><td>It asks me to trust a black box</td><td>The report starts by saying what Claude did not see: it ran no tests, and unless it was given GitLab text it did not read the discussion, approvals or pipeline results. The page says which.</td></tr>
 </tbody></table>
 </section>
 

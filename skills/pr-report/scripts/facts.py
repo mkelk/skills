@@ -8,7 +8,7 @@ import argparse, collections, datetime as dt, difflib, json, os, re, sys
 import xml.etree.ElementTree as ET
 from common import DIFF, VERSION, git, blob, bucket, placed, ranges, expand, rev, split_lines, listed
 from scan import CODE
-import dotnet, hosts, languages, setupfile
+import dotnet, gitlab, hosts, languages, setupfile
 
 LOGIC = ("backend", "frontend", "migration", "build", "instructions", "other")
 SPACING = ("backend", "frontend", "tests", "styles", "migration")
@@ -944,6 +944,10 @@ def main():
     p.add_argument("--base", help="the commit before the change")
     p.add_argument("--head", help="the commit after the change")
     p.add_argument("--out", help="work folder (default ~/pr-reports/<repository>/<target>)")
+    p.add_argument("--gitlab-text", help="saved GitLab text (a JSON file, see references/gitlab.md) to use when GitLab "
+                   "cannot be read")
+    p.add_argument("--no-gitlab", action="store_true", help="read no GitLab text at all, even when a key is set: "
+                   "for a test of the skill itself, which must not see what reviewers said")
     p.add_argument("--sorting", action="store_true", help="also print how each changed file is sorted")
     a = p.parse_args()
     if bool(a.base) != bool(a.head) or not (a.target or a.base):
@@ -974,6 +978,18 @@ def main():
                                 re.sub(r"[^\w.-]", "-", branch_name(target.lstrip("!#"))))
     facts["repo"], facts["target"] = os.path.abspath(a.repo), a.target
     facts["config"], facts["ends"] = a.config and os.path.abspath(a.config), ends
+    saved = None
+    if a.no_gitlab and a.gitlab_text:
+        p.error("--no-gitlab and --gitlab-text exclude each other")
+    if a.gitlab_text:
+        try:
+            with open(a.gitlab_text, encoding="utf-8") as f:
+                saved = json.load(f)
+        except (OSError, ValueError) as x:
+            raise SystemExit("The saved GitLab text cannot be read: %s" % x)
+    # Read now and kept in facts.json, so that the page can be made later without the key.
+    facts["gitlab"] = {"source": "none", "why": "it was asked not to read any (--no-gitlab)"} if a.no_gitlab else \
+        gitlab.read(hosts.host(rules), facts["change"]["number"], facts["change"]["issues"], saved)
     os.makedirs(out, exist_ok=True)
     set_aside(out, facts)
     with open(os.path.join(out, "facts.json"), "w", encoding="utf-8") as f:
@@ -986,6 +1002,11 @@ def main():
         print(sorting(facts))
     print("%d changed lines in %d files. Start the second reader, read %s and write your own first.json."
           % (facts["totals"]["lines"], facts["totals"]["files"], os.path.join(out, "candidates.md")))
+    g = facts["gitlab"]
+    print("GitLab text: %s." % ("none, because %s" % g["why"] if g["source"] == "none" else
+          "%s, %d comments, %d issues%s" % ("read from GitLab" if g["source"] == "gitlab" else "from the saved file",
+                                           len(g["notes"]), len(g["issues"]),
+                                           "; gaps: " + "; ".join(g["gaps"]) if g["gaps"] else "")))
 
 
 if __name__ == "__main__":

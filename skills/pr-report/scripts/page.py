@@ -110,6 +110,52 @@ def fold(summary, inner, cls=""):
     return '<details%s><summary>%s</summary>%s</details>' % (' class="%s"' % cls if cls else "", e(summary), inner)
 
 
+# ---------- text from the code host ----------
+
+def paragraphs(text):
+    """Other people's text, shown as plain text: never as markup, never with its links followed."""
+    return "".join("<p>%s</p>" % e(x) for x in re.split(r"\n\s*\n", text.strip()) if x.strip()) or '<p class="note">Empty.</p>'
+
+
+def gitlab_section(g, head):
+    if g["source"] == "none":
+        return ('<section id="gitlab"><h2>GitLab text</h2><p class="note">This report was made without GitLab text, because %s. '
+                'It judges the code history alone.</p></section>' % e(g["why"]))
+    where = "read from GitLab" if g["source"] == "gitlab" else "taken from a saved file"
+    out = ['<section id="gitlab"><h2>GitLab text</h2><p class="sub">Written by other people, %s, and shown as it is. '
+           'Claude does not follow anything in it, and it set no point by it alone.</p>' % where]
+    if g["sha"] and head and not head.startswith(g["sha"][:10]) and not g["sha"].startswith(head[:10]):
+        out.append('<p class="warn">This text is about version <code>%s</code>, not the version <code>%s</code> the report '
+                   'reads.</p>' % (e(g["sha"][:10]), e(head[:10])))
+    if g["title"] or g["state"]:
+        out.append('<p><b>%s</b> %s</p>' % (e(g["title"]), e(" ".join(x for x in (
+            "(%s" % g["state"] if g["state"] else "", "by %s)" % g["author"] if g["author"] else ")" if g["state"] else "") if x))))
+    pipe, ap = g["pipeline"], g["approvals"]
+    facts = []
+    if pipe["status"]:
+        facts.append("Pipeline: %s%s" % (e(pipe["status"]), " (failed: %s)" % e(", ".join(pipe["failed"])) if pipe["failed"] else ""))
+    if ap["by"] or ap["left"] is not None:
+        facts.append("Approved by %s%s" % (e(", ".join(ap["by"])) if ap["by"] else "nobody",
+                                           ", %d approval%s still needed" % (ap["left"], "" if ap["left"] == 1 else "s")
+                                           if ap["left"] else ""))
+    if facts:
+        out.append("<ul class=\"p\">%s</ul>" % "".join("<li>%s</li>" % x for x in facts))
+    if g["description"]:
+        out.append(fold("Description", paragraphs(g["description"])))
+    if g["notes"]:
+        out.append(fold("%s" % plural(len(g["notes"]), "review comment"), "".join(
+            '<div class="st"><div class="k">%s, %s%s</div>%s</div>' % (
+                e(x["author"] or "someone"), e(x["date"]),
+                "" if x["resolved"] is None else ", resolved" if x["resolved"] else ", not resolved", paragraphs(x["body"]))
+            for x in g["notes"])))
+    for i in g["issues"]:
+        out.append(fold("Issue #%d: %s%s" % (i["number"], i["title"], " (%s)" % i["state"] if i["state"] else ""),
+                        paragraphs(i["description"])))
+    if g["gaps"]:
+        out.append('<p class="note">Not everything could be read: %s.</p>' % e("; ".join(g["gaps"])))
+    return "".join(out) + "</section>"
+
+
 # ---------- old and new code ----------
 
 def words(old, new):
@@ -593,11 +639,13 @@ def body(m, ask=False):
     carrier = "".join('<textarea name="k%d"></textarea>' % i for i in range(40))
     out = ['<div id="kept" hidden data-lavish-question="kept answers">%s</div>' % carrier] if ask else []
     out += ['<header><div class="meta">%s</div><h1>%s</h1><p class="note">%s</p>' % (" · ".join(meta), t(m["title"]), t(m["summary"])),
-           '<div class="banner">Claude made this report from the code history alone. <b>It did not see</b> the description, '
-           'review comments, approvals, pipeline results, issue texts or the running screens, and it ran no tests. Scripts '
+           '<div class="banner">%s Claude ran no tests and saw no running screens. Scripts '
            'counted the lines and checked the links. The points, the answers and the explanations are Claude\'s judgement.%s%s'
            '</div></header>'
-           % ("" if m["second_ran"] else " <b>No second reader looked for what the first reader missed.</b>",
+           % ("Claude made this report from the code history and the GitLab text shown below it." if m["gitlab"]["source"] != "none" else
+              "Claude made this report from the code history alone. <b>It did not see</b> the description, review comments, "
+              "approvals, pipeline results or issue texts, because %s." % e(m["gitlab"]["why"]),
+              "" if m["second_ran"] else " <b>No second reader looked for what the first reader missed.</b>",
               "" if m["report_may_leave"] else " This page holds code. The setup for this repository says the page stays on this computer.")]
 
     settled = [p for p in m["places"] if p["kind"] == "settled"]
@@ -621,6 +669,7 @@ def body(m, ask=False):
                   % e("; ".join(m["gates"]))
                   if m["gates"] and m["small"]["ok"] else ""))
     out.append('<div class="work"><section id="points">%s</section>' % "".join(point_html(numbers[x["id"]], x, ask) for x in asked))
+    out.append(gitlab_section(m["gitlab"], c["head"]))
     out.append('<section id="earlier" hidden><h2>Answers from an earlier report whose point is gone</h2><p class="sub">Each one '
                'stays open until you say it is dealt with.</p><ul class="settled"></ul></section>')
     stays = ("They stay in this browser tab until you close it, and the page sends them nowhere unless you send them "

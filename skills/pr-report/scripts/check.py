@@ -693,6 +693,8 @@ def build(facts, judgement, repo, rules, first=None, second=None):
         "moved": sum(len(expand(f["moved_new"])) for f in facts["files"]),
         "terms": terms, "peek": peek, "files": shown_files,
         "repo_name": rules["name"], "noun": host.noun.lower(), "areas": rules["sensitive"], "gates": facts["gates"],
+        "gitlab": facts["gitlab"] if isinstance(facts.get("gitlab"), dict) and facts["gitlab"].get("source") in ("gitlab", "saved") else
+                  {"source": "none", "why": (facts.get("gitlab") or {}).get("why") or "no GitLab text was read for this report"},
         "label": host.label(change["number"]) if change["number"] else "Branch %s" % change["branch"],
         "change_url": host.change_url(change["number"]) if change["number"] else "",
         "report_may_leave": rules["report_may_leave"], "lavish": rules["lavish"], "setup": facts["setup"], "setup_changed": facts["setup_changed"],
@@ -721,6 +723,8 @@ def checked(work):
     if (facts["change"]["base"], facts["change"]["head"]) != (stored["change"]["base"], stored["change"]["head"]):
         raise Refused("the change has moved since facts.py ran; run facts.py and read the change again")
     try:
+        # Kept from when facts.py ran: the key is not needed, and not wanted, to make the page.
+        facts["gitlab"] = stored.get("gitlab")
         return build(facts, judgement, stored["repo"], rules, first, second)
     except (KeyError, TypeError, AttributeError, ValueError, IndexError, re.error) as e:
         raise Refused("judgement.json has the wrong shape near %s" % e)
