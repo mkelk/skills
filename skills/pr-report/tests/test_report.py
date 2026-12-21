@@ -390,6 +390,15 @@ class Judged(unittest.TestCase):
         flagged["checklist"][item] = {"answer": "Worth a look.", "flag": True}
         self.assertNotIn(sentence, self.render(self.build(repo, flagged), repo))
 
+    def test_the_page_gives_a_reading_time_for_the_close_reading(self):
+        # Intent (similar-tools comparison, reading time): minutes from read-closely lines and the words of the points.
+        asked = [{"title": "a b", "text": "c d", "answer": None, "question": "e f"}]
+        self.assertEqual(1, page.reading_minutes(0, asked))
+        self.assertEqual(3, page.reading_minutes(50, asked))
+        self.assertEqual(2, page.reading_minutes(0, [{"title": "w " * 300, "text": "", "answer": None, "question": ""}]))
+        repo = change(self, {RECIPE: "rye\n"}, {RECIPE: "spelt\n"})
+        self.assertRegex(self.render(self.build(repo, plain()), repo), r"About \d+ minutes? to read closely")
+
     def test_a_small_code_change_without_tests_may_be_approved_unread(self):
         # Intent: small and away from sensitive areas is enough; the page says that no test changed.
         repo = change(self, {RECIPE: "rye\n"}, {RECIPE: "spelt\n"})

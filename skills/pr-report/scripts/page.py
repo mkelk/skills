@@ -611,6 +611,17 @@ def parts_section(m, parts, asked, position, settled):
 
 # ---------- the page ----------
 
+# Rough speeds for careful reading, so the time is a size the developer can plan around, never a risk score.
+LINES_PER_MINUTE = 25
+WORDS_PER_MINUTE = 200
+
+
+def reading_minutes(close_lines, asked):
+    """Whole minutes to read the read-closely lines and the words of the points, at least one."""
+    count = sum(len(re.findall(r"\S+", " ".join(str(x[k] or "") for k in ("title", "text", "answer", "question"))))
+                for x in asked)
+    return max(1, math.ceil(close_lines / LINES_PER_MINUTE + count / WORDS_PER_MINUTE))
+
 def body(m):
     asked = points(m)
     # Boxes on the map carry the numbers the developer sees; a settled place has no number there.
@@ -650,9 +661,12 @@ def body(m):
                '<div id="lamp" aria-hidden="true">?</div><div><div id="word">Not known yet</div><div id="sub">You have %s to settle. '
                'Start with the first, because it is the most likely to stop the approval.</div></div></div>'
                '<div class="strip" role="group" aria-label="The points">%s</div>'
-               '<p class="meta">%s</p>%s<noscript><p class="warn">This page needs JavaScript to work out the verdict. Every point is shown below.</p></noscript></div>'
+               '<p class="meta" id="minutes">%s</p><p class="meta">%s</p>%s<noscript><p class="warn">This page needs JavaScript to work out the verdict. Every point is shown below.</p></noscript></div>'
                % (e(m["repo_name"]), e(name), e(c["head"][:10]), hover("A fixed rule works this out from your answers: anything to fix gives Do not approve yet, "
                                             "every point settled gives You can approve."), plural(len(asked), "point"), strip,
+                  "About %s to read closely: %s and the words of the points, at %d lines and %d words a minute. "
+                  "This is a time, not a risk." % (plural(reading_minutes(counts["close"], asked), "minute"),
+                                                    plural(counts["close"], "line"), LINES_PER_MINUTE, WORDS_PER_MINUTE),
                   "Claude answered %s itself, with proof. %s listed under the points." % (plural(len(settled), "more question"),
                                                                                  "It is" if len(settled) == 1 else "They are")
                   if settled else "Claude answered none of the questions itself.",
