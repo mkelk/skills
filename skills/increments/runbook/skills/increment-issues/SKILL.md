@@ -19,8 +19,8 @@ A repo's `## When to file` section may add what to do when the captain has asked
 
 1. **Two kinds.** A report is something seen; a task is something decided. Use the repo's labels for each (`## Kinds`).
 2. **Look first.** Search open and closed issues for the same thing. Add new evidence to an existing issue instead of filing twice.
-3. **A report has five headings:** What I saw, Where, How to see it again, What I expected, Not checked.
-4. **A task's title starts with a short code in brackets** (`[abc]` when the repo uses codes) and its body ends with one line: `Added: <date> · Source: <who, quoted> · Target: <increment or unscheduled>` (the repo's `## Shapes` may change the line).
+3. **A report follows the repo's own shape.** If `## Shapes` has a `report body:` line, use exactly what it says. Without one, use five headings: What I saw, Where, How to see it again, What I expected, Not checked.
+4. **A task's title starts with a short code in brackets** (`[abc]` when the repo uses codes) and its body ends with one line: `Added: <date> · Source: <who, quoted> · Target: <increment or unscheduled>` (the repo's `## Shapes` may change the line with `task line:`, and the report's body with `report body:`).
 5. **An optional task names the trigger** that would make it real work, and carries the repo's optional label.
 6. **Areas.** If `## Areas` says `required: yes`, give one or more of its labels.
 7. **Claim before work.** Add the repo's taken label and a comment naming the increment. A claim that fails because the issue is already taken stops that issue, not the run. If `## Claims` gives a command, use it through the repo's own instructions instead of by hand; an increment run claims as "An increment run's claim" below says.
@@ -30,7 +30,7 @@ A repo's `## When to file` section may add what to do when the captain has asked
 11. **Parked and owner flags.** `## Flags` names the repo's parked label (never planned while set) and its needs-the-owner label. Never plan or claim a parked issue.
 12. **Only through.** A kind listed under `## Only through` is filed with the command named there, never by hand.
 
-A section missing from the file takes the default: report label `bug`, task label `task`, no areas, the five headings, a `[abc]` title, claim by label plus comment.
+A section missing from the file takes the default: report label `bug`, task label `task`, no areas, a report of the five headings in rule 3, a `[abc]` title, claim by label plus comment.
 
 ## An increment run's claim
 

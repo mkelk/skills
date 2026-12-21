@@ -111,6 +111,7 @@ taken: <label for a claimed issue>
 - `<other label>`: <what it means>
 
 ## Shapes
+report body: <the headings or form a report's body takes, if the repo has its own; otherwise leave the line out>
 task line: - **Added:** <date> · **Source:** <who, quoted> · **Target:** <increment or unscheduled>
 
 ## Claims
