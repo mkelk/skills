@@ -56,6 +56,13 @@ notice is beside them). Keep the guide true to this README when either changes.
   only its lines in that group. Each count in the table, and each file's count, opens those lines in that part; a part
   lists its points as buttons, and one click opens a point with its code. At most 200 rows per group show in a part,
   and the page names the files that hold the rest.
+- A fixed scan warns when an added line holds a key or password: common key formats, password assignments, private
+  key blocks and committed `.env` files. The value is masked in `facts.json` and on the page, each hit must be in a
+  point that a person decides (never `settled`), and its file is never approved unread. It is a list of patterns, not
+  a replacement for a secrets scanner.
+- The checklist can ask whether the change leaves docs out of date. An item with `"stale_docs": true` (the starter
+  setup has one) is raised when a name the change removed or renamed, of a recognisable shape such as `snake_case` or
+  `camelCase`, is still used by a docs file after the change.
 - A setup that no person has confirmed on sample changes never calls a whole change fine to approve unread.
 - The team's setup file is read as it was before the change it judges, so a pull request cannot loosen its own
   rules.

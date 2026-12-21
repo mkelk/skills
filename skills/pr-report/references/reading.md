@@ -54,7 +54,10 @@ Order places by what would most likely stop an approval. Each has a `kind`:
 - `decide`: only a person can say: a business choice, a number you cannot see, a system you cannot open.
 
 A check you could not run, a test you did not read or a service you did not ask is never `settled`: make it `decide`.
-A place that removes a condition in a sensitive area cannot be `settled`. The lines `candidates.md` lists under "Lines
+A place that removes a condition in a sensitive area cannot be `settled`. Nor can one that holds lines the fixed scan
+found to look like a key or a password (listed in `candidates.md` with the value masked): it is `fault` or `decide`.
+Never write the value in any text, not even in part; say where it is and what kind it looks like. A real key must be
+treated as given away and replaced. The lines `candidates.md` lists under "Lines
 that must be in a place" each belong to a place; the page is refused while one is left out.
 
 Choose by what costs most if wrong and is least likely to be caught by a compiler or a test: what the setup calls
@@ -65,7 +68,8 @@ cannot be taken back. Cover the whole function that decides, fetches or charges.
 `fault` and `decide` places carry one `question` and three or four `options`. Each option has a `label` (an answer
 about the matter itself, such as "More than ten", never "OK"), an `effect` (`green`, `red` or `open`; all three
 appear) and a `record` sentence: for red a task for the author, for open whom to ask or where to look. Do not say the
-effect in the label. A checklist item you flag belongs in the `checklist` list of the place that covers it; one that
+effect in the label. For the docs question (`stale_docs`), open the docs lines `candidates.md` names and answer whether they still
+describe the old way; flag it when they do. A checklist item you flag belongs in the `checklist` list of the place that covers it; one that
 no place covers becomes a point of its own.
 
 Write every text by `references/writing.md`: whole sentences that start with who does what, the finding stated

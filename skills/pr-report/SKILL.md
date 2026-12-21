@@ -83,6 +83,8 @@ with it through `--config`, as the script prints.
 - You never set the result, and you cannot move a line to less reading than the rules give it.
 - A setup that no person has confirmed on sample changes never gets a whole change called fine to approve unread.
 - A change to the setup file itself is always a point of its own.
+- A line that looks like a key or password (a fixed scan of added lines) must be in a point that is never `settled`,
+  its value is masked everywhere, and its file is never approved unread. Never write such a value in any text.
 - A file the setup places in no path group is listed and never counted as fine to approve unread.
 - Without a language add-on for a file, its functions are not named, and the report says so.
 - When the setup does not say that reports may leave the computer (`report_may_leave`), do not upload, paste or send

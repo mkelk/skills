@@ -9,7 +9,7 @@ usage: check.py <work folder with facts.json and judgement.json>
 import difflib, hashlib, json, os, re, sys
 from common import git, blob, expand, ranges, bucket
 from facts import measure, changed_files
-import hosts, setupfile
+import hosts, keys, setupfile
 
 LEVELS = ["low", "medium", "high"]
 GENERAL = {"reach": "Reach", "behaviour": "Behaviour", "undo": "Undo", "proof": "Proof", "newness": "Newness"}
@@ -138,6 +138,16 @@ def cut(line, limit):
     return line if len(line) <= limit else line[:limit] + "\u2026"
 
 
+def safe_line(f, side, n, line, limit):
+    """A line as the page may show it: a key or password in it is hidden. A line the scan found with no pattern to
+    hide (the body of a private key) is hidden whole."""
+    path = f["path"] if side == "new" else f["old_path"]
+    plain = keys.hide(path, line)
+    if plain == line and n in expand(f["key_lines"][side]):
+        plain = keys.HIDDEN
+    return cut(plain, limit)
+
+
 def aligned(repo, change, f):
     """The file before and after the change, and its lines paired as (kind, old number, new number)."""
     old = blob(repo, change["base"], f["old_path"]) or [] if f["status"] != "A" else []
@@ -158,8 +168,8 @@ def aligned(repo, change, f):
 def rows_of(f, old, new, pairs):
     moved_old, moved_new = expand(f["moved_old"]), expand(f["moved_new"])
     return [{"kind": kind, "old": o, "new": w,
-             "old_text": cut(old[o - 1], 400) if o and o <= len(old) else None,
-             "new_text": cut(new[w - 1], 400) if w and w <= len(new) else None,
+             "old_text": safe_line(f, "old", o, old[o - 1], 400) if o and o <= len(old) else None,
+             "new_text": safe_line(f, "new", w, new[w - 1], 400) if w and w <= len(new) else None,
              "moved": (o in moved_old) or (w in moved_new)} for kind, o, w in pairs]
 
 
@@ -256,8 +266,10 @@ def build(facts, judgement, repo, rules, first=None, second=None):
         url = host.link(sha, path, start, end)
         links.append({"url": url, "sha": sha, "path": path, "start": start, "end": end})
         real.cited[url] = hashlib.sha256("\n".join(body[start - 1:end]).encode()).hexdigest()[:16]
-        shown = [cut(line, 110) for line in body[start - 1:min(end, start + 7)]]
-        peek[url] = "%s, line %d\n%s%s" % (path.rsplit("/", 1)[-1], start, "\n".join(shown), "\n..." if end > start + 7 else "")
+        side = "old" if sha == change["base"] and sha != change["head"] else "new"
+        look = [safe_line(files[path] if path in files else {"path": path, "old_path": path, "key_lines": {"old": [], "new": []}},
+                      side, start + k, line, 110) for k, line in enumerate(body[start - 1:min(end, start + 7)])]
+        peek[url] = "%s, line %d\n%s%s" % (path.rsplit("/", 1)[-1], start, "\n".join(look), "\n..." if end > start + 7 else "")
         return url
     real.cited = {}
 
@@ -279,6 +291,9 @@ def build(facts, judgement, repo, rules, first=None, second=None):
     for c in facts["removed_conditions"]:
         if c["bucket"] == "backend" and c["areas"]:
             floor.add((c["path"], "old", c["line"]))
+
+    secret_lines = {(h["path"], "new", h["line"]) for h in facts["keys"]}
+    floor |= secret_lines
 
     places = judgement["places"]
     if not isinstance(places, list) or len(places) > 10:
@@ -306,6 +321,9 @@ def build(facts, judgement, repo, rules, first=None, second=None):
         close |= mine
         question, options = None, []
         if kind == "settled":
+            if whole_mine & secret_lines:
+                raise Refused("%s holds lines that look like a key or a password, so a person decides it: use fault "
+                              "or decide" % where)
             if whole_mine & removed:
                 raise Refused("%s removes a condition in code about a sensitive area (%s), so a person decides it"
                               % (where, ", ".join(ids)))
@@ -341,7 +359,7 @@ def build(facts, judgement, repo, rules, first=None, second=None):
     missed = floor - close
     if missed:
         named = sorted({(p, s) for p, s, _ in missed})
-        raise Refused("these lines must be in a place (database changes, removed server conditions in sensitive files): %s"
+        raise Refused("these lines must be in a place (database changes, removed server conditions in sensitive files, lines that look like a key or a password): %s"
                       % "; ".join("%s (%s) %s" % (p, s, ", ".join("%d-%d" % tuple(r) for r in
                                   ranges(n for q, t, n in missed if (q, t) == (p, s)))) for p, s in named))
     for line in close:
@@ -392,6 +410,7 @@ def build(facts, judgement, repo, rules, first=None, second=None):
         mine = p.pop("all_lines")
         p["shown"], p["covered"] = len(mine & shown), len(mine)
         p["outside"] = len(mine & direct)
+        p["keys"] = len(mine & secret_lines)
         p["moved"] = sum(1 for path, side, n in mine
                          if n in expand(files[path]["moved_new" if side == "new" else "moved_old"]))
         p["paths"] = sorted({path for path, _, _ in mine})

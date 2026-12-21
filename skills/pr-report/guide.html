@@ -284,6 +284,8 @@ cd Ghost</code></pre>
 <tr><td>The AI decides the verdict</td><td>It cannot. A fixed rule in the page turns your answers into the verdict. Claude cannot move a line to less reading than the rules give it.</td></tr>
 <tr><td>"Fine to approve unread" is wrong for my code</td><td>It is never said until a person has confirmed the setup on sample changes. Files no rule places are listed and never counted as unread.</td></tr>
 <tr><td>A pull request loosens the rules that judge it</td><td>The team's setup file is read as it was <em>before</em> the change, so a pull request is judged by the rules it started with, not the ones it brings. A change to the setup file is always a point of its own.</td></tr>
+<tr><td>A key or password is in the change</td><td>A fixed scan of the added lines finds common key formats, password assignments, private key blocks and committed <code>.env</code> files. The value is masked in the facts and on the page, each hit must be in a point that a person decides, and its file is never approved unread. It is a fixed pattern list, so it can miss a secret in an unusual shape and can flag a harmless one.</td></tr>
+<tr><td>The docs now describe the old way</td><td>The report lists names the change removed or renamed that a docs file still uses, and asks one question about them. It only finds names of a recognisable shape, such as <code>snake_case</code> or <code>camelCase</code>, so it is a prompt to look, not a proof that the docs are right.</td></tr>
 <tr><td>It leaks code</td><td>It reads git history only and sends nothing. The page contains code excerpts, so the setup says whether a report may leave the computer; by default it may not.</td></tr>
 <tr><td>The report is hard to follow</td><td>Claude writes for a reader who has not read the change: explain a thing before naming it, and keep a denial or a "could not find out" where it belongs.</td></tr>
 <tr><td>It asks me to trust a black box</td><td>The report starts by saying what Claude did not see: it ran no tests, and unless it was given GitLab text it did not read the discussion, approvals or pipeline results. The page says which.</td></tr>
@@ -329,6 +331,7 @@ cd Ghost</code></pre>
 <h2>What it does not do</h2>
 <ul>
   <li>It does not run the change or its tests, and it does not read the pull request's discussion, approvals or pipeline results. A person still decides.</li>
+  <li>The key scan is a list of fixed patterns, not a secrets scanner. It never prints a value, but it does not replace one.</li>
   <li>Function names are recognised for TypeScript and C# only. Other languages work, counted by file, and the page says so.</li>
   <li>Finding a change by number works for GitHub and GitLab merge messages. Other hosts need <code>--base</code> and <code>--head</code>.</li>
   <li>It has not been measured here how much review time it saves. Measure it on your own ten changes before you promise a number.</li>

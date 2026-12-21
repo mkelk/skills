@@ -240,6 +240,9 @@ def points(m):
         notes = []
         if p["outside"]:
             notes.append("%s of these lines did not come through a smaller %s." % (n(p["outside"]), noun))
+        if p["keys"]:
+            notes.append("%s of these lines look like a key or a password. The page hides the value; if it is real, "
+                         "treat it as given away and have it replaced." % n(p["keys"]))
         if p["moved"]:
             notes.append("%s of these lines only moved here and did not change." % n(p["moved"]))
         detail = "".join(code_view(b, m["files"]) for b in p["code"]) + cut_note(p) + '<p class="links">%s</p>' % " · ".join(
