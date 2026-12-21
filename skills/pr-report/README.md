@@ -17,7 +17,7 @@ report on a real Ghost change. It is one file that opens in any browser.
 
 ## Three layers
 
-- **The skill**: measuring, two independent readings, a check that refuses anything that does not hold, and the page.
+- **The skill**: measuring, two independent readings, a third that tries to prove each probable fault wrong, a check that refuses anything that does not hold, and the page.
 - **Add-ons**: GitLab and GitHub for finding and linking a change; .NET and TypeScript for naming functions. Any other
   language still works, without function names. Changed functions and classes in a sensitive area are listed for web
   page code as well as server code; each needs a point or its own reason to skim. A new code file of 200 or more added
@@ -59,6 +59,11 @@ notice is beside them). Keep the guide true to this README when either changes.
 - The checklist can ask whether the change leaves docs out of date. An item with `"stale_docs": true` (the starter
   setup has one) is raised when a name the change removed or renamed, of a recognisable shape such as `snake_case` or
   `camelCase`, is still used by a docs file after the change.
+- When the report has a probable fault, a third reader gets only that finding and the code and tries to prove it
+  wrong (`scripts/third.py` prepares its input, it writes `third.json`). The page shows its verdict and reason beside
+  the point. A fault it calls wrong stays a point, now one only a person decides; it never drops a point or lowers a
+  line's reading. Without `third.json` the page says no third reader looked. How often it is right has not been
+  measured.
 - A setup that no person has confirmed on sample changes never calls a whole change fine to approve unread.
 - The team's setup file is read as it was before the change it judges, so a pull request cannot loosen its own
   rules.

@@ -993,7 +993,7 @@ def set_aside(out, facts):
         was = None
     if was == (facts["change"]["base"], facts["change"]["head"]):
         return
-    for name in ("first.json", "second.json", "judgement.json"):
+    for name in ("first.json", "second.json", "judgement.json", "third.json", "third-input.json"):
         path = os.path.join(out, name)
         if os.path.exists(path):
             os.replace(path, "%s.earlier-%s.json" % (path[:-5], was[1][:10] if was else "unknown"))

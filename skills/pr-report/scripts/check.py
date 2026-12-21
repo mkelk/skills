@@ -251,7 +251,49 @@ def reader_list(value, key, where, files):
     return out
 
 
-def build(facts, judgement, repo, rules, first=None, second=None):
+VERDICTS = ("confirmed", "not_confirmed", "wrong")
+
+
+def third_stamp(place):
+    """Ties the third reader's verdict to the words and lines it was given, so a place changed afterwards is read again."""
+    given = {k: place.get(k) for k in ("title", "answer", "proof", "ranges")}
+    return hashlib.sha256(json.dumps(given, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def third_input(judgement):
+    """What the third reader is given for each probable fault. Never the question or the answers: whether a fault is
+    real is kept apart from whether it matters."""
+    return [{"place": i, "stamp": third_stamp(p), **{k: p.get(k) for k in ("title", "answer", "proof", "ranges")}}
+            for i, p in enumerate(judgement["places"], 1) if p.get("kind") == "fault"]
+
+
+def third_verdicts(third, places):
+    """{place number: (verdict, reason)}. Every fault place needs one verdict, and no other place may have one."""
+    if third is None:
+        return None
+    if not isinstance(third, dict) or not isinstance(third.get("checks"), list):
+        raise Refused("third.json must hold a list called checks")
+    faults = {i: p for i, p in enumerate(places, 1) if p.get("kind") == "fault"}
+    got = {}
+    for c in third["checks"]:
+        shape(c, ("place", "stamp", "verdict", "reason"), "a third reader check", ("place", "stamp", "verdict", "reason"))
+        n = c["place"]
+        if n not in faults:
+            raise Refused("the third reader judged place %s, which is not a fault" % n)
+        if n in got:
+            raise Refused("the third reader judged place %s twice" % n)
+        if c["verdict"] not in VERDICTS:
+            raise Refused("a third reader verdict is confirmed, not_confirmed or wrong")
+        if c["stamp"] != third_stamp(faults[n]):
+            raise Refused("place %d changed after the third reader looked at it; run the third reader again" % n)
+        got[n] = (c["verdict"], text(c["reason"], "the third reader's reason for place %d" % n, 400))
+    missing = sorted(set(faults) - set(got))
+    if missing:
+        raise Refused("the third reader gave no verdict on fault place %s" % ", ".join(map(str, missing)))
+    return got
+
+
+def build(facts, judgement, repo, rules, first=None, second=None, third=None):
     files = {f["path"]: f for f in facts["files"]}
     change = facts["change"]
     host, DIRECTIONS = hosts.host(rules), directions(rules)
@@ -299,6 +341,7 @@ def build(facts, judgement, repo, rules, first=None, second=None):
     places = judgement["places"]
     if not isinstance(places, list) or len(places) > 10:
         raise Refused("places must be a list of at most ten")
+    verdicts = third_verdicts(third, places)
     removed = {(c["path"], "old", c["line"]) for c in facts["removed_conditions"] if c["areas"]}
     item_ids = [c["id"] for c in rules["checklist"]]
     out_places, close = [], set()
@@ -356,7 +399,14 @@ def build(facts, judgement, repo, rules, first=None, second=None):
                            "lines": len(mine), "all_lines": whole_mine, "checklist": ticked,
                            "second": [str(x) for x in p.get("second", [])],
                            "tags": [text(t, where + " tag", 40) for t in p.get("tags", [])][:4],
-                           "ranges": p["ranges"], "show": p.get("show") or p["ranges"][:2]})
+                           "ranges": p["ranges"], "show": p.get("show") or p["ranges"][:2], "third": None})
+        if verdicts and i in verdicts:
+            said, why = verdicts[i]
+            # A fault the third reader calls wrong is still asked, as a point only a person can settle. The lines it
+            # covers stay in the same group: this reader can mark a fault, never hide it or lower a reading.
+            out_places[-1]["third"] = {"verdict": said, "reason": why}
+            if said == "wrong":
+                out_places[-1]["kind"] = "decide"
     # A new code file this large is never left wholly to skim: its code, not only its spacing, is in some place.
     big = sorted(f["path"] for f in facts["files"]
                  if f["status"] == "A" and f["bucket"] in ("backend", "frontend") and not f["proven"]
@@ -717,6 +767,7 @@ def build(facts, judgement, repo, rules, first=None, second=None):
                            if any(f["bucket"] == n["when_group"] and re.search(n["path"], f["path"]) for f in facts["files"])],
         "links": links, "parts": by_part, "arrows": arrows, "not_points": not_points,
         "sensitive_skim": sensitive, "unasked": listed, "walk": walk, "outside": outside_model, "second_ran": seconds is not None,
+        "third_ran": verdicts is not None, "faults": sum(p["kind"] == "fault" or bool(p["third"] and p["third"]["verdict"] == "wrong") for p in out_places),
         "moved": sum(len(expand(f["moved_new"])) for f in facts["files"]),
         "terms": terms, "peek": peek, "files": shown_files,
         "repo_name": rules["name"], "noun": host.noun.lower(), "areas": rules["sensitive"], "gates": facts["gates"],
@@ -739,6 +790,7 @@ def checked(work):
     stored, judgement = read("facts.json"), read("judgement.json")
     first = read("first.json")
     second = read("second.json") if os.path.exists(os.path.join(work, "second.json")) else None
+    third = read("third.json") if os.path.exists(os.path.join(work, "third.json")) else None
     try:
         rules, facts = measure(stored["repo"], stored["target"], stored.get("config"), stored.get("ends"))
     except setupfile.Missing:
@@ -752,7 +804,7 @@ def checked(work):
     try:
         # Kept from when facts.py ran: the key is not needed, and not wanted, to make the page.
         facts["gitlab"] = stored.get("gitlab")
-        return build(facts, judgement, stored["repo"], rules, first, second)
+        return build(facts, judgement, stored["repo"], rules, first, second, third)
     except (KeyError, TypeError, AttributeError, ValueError, IndexError, re.error) as e:
         raise Refused("judgement.json has the wrong shape near %s" % e)
 
