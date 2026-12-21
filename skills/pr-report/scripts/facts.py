@@ -993,7 +993,8 @@ def set_aside(out, facts):
         was = None
     if was == (facts["change"]["base"], facts["change"]["head"]):
         return
-    for name in ("first.json", "second.json", "judgement.json", "third.json", "third-input.json"):
+    for name in ("first.json", "second.json", "judgement.json", "third.json", "third-input.json", "readings.json",
+                 "first.sealed.json", "second.sealed.json"):
         path = os.path.join(out, name)
         if os.path.exists(path):
             os.replace(path, "%s.earlier-%s.json" % (path[:-5], was[1][:10] if was else "unknown"))
@@ -1074,8 +1075,8 @@ def main():
         print("\n".join(refs_read(a.repo, hosts.host(rules), facts["change"], a.target)))
     if a.sorting:
         print(sorting(facts))
-    print("%d changed lines in %d files. Start the second reader, read %s and write your own first.json."
-          % (facts["totals"]["lines"], facts["totals"]["files"], os.path.join(out, "candidates.md")))
+    print("%d changed lines in %d files. Start the second reader, read %s, write your own first.json and hand it in "
+          "with readers.py open." % (facts["totals"]["lines"], facts["totals"]["files"], os.path.join(out, "candidates.md")))
     g = facts["gitlab"]
     print("GitLab text: %s." % ("none, because %s" % g["why"] if g["source"] == "none" else
           "%s, %d comments, %d issues%s" % ("read from GitLab" if g["source"] == "gitlab" else "from the saved file",

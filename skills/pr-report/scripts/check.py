@@ -24,6 +24,10 @@ RULE_NAMES = {
 }
 
 
+# What readers.py keeps in the work folder: the two lists as handed in, and when.
+READINGS = "readings.json"
+SEALED = {"first": "first.sealed.json", "second": "second.sealed.json"}
+
 # The most rows of code a part shows of one group of lines. The page says when it leaves lines out.
 CODE_ROOM = 200
 NEW_FILE_LINES = 200
@@ -235,8 +239,9 @@ def function_name(f, lines):
 
 def reader_list(value, key, where, files):
     """What one reader raised, before the two lists were put together: [(id, title, lines, slips)]. A range that takes in
-    no changed line goes to slips instead of refusing the page, because a reader's file is never edited once written:
-    the judgement keeps the item by its number or drops it with a reason, and the page names the slip."""
+    no changed line goes to slips instead of refusing the page, because a reader's list is never edited once it is
+    sealed or handed in: the judgement keeps the item by its number or drops it with a reason, and the page names the
+    slip."""
     if value is None:
         return None
     if not isinstance(value, dict) or not isinstance(value.get(key), list):
@@ -817,6 +822,7 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None):
                            if any(f["bucket"] == n["when_group"] and re.search(n["path"], f["path"]) for f in facts["files"])],
         "links": links, "parts": by_part, "arrows": arrows, "not_points": not_points, "slips": slips,
         "sensitive_skim": sensitive, "unasked": listed, "walk": walk, "outside": outside_model, "second_ran": seconds is not None,
+        "second_sealed": None,
         "third_ran": verdicts is not None, "faults": sum(p["kind"] == "fault" or bool(p["third"] and p["third"]["verdict"] == "wrong") for p in out_places),
         "moved": sum(len(expand(f["moved_new"])) for f in facts["files"]),
         "terms": terms, "peek": peek, "files": shown_files,
@@ -840,6 +846,7 @@ def checked(work):
     stored, judgement = read("facts.json"), read("judgement.json")
     first = read("first.json")
     second = read("second.json") if os.path.exists(os.path.join(work, "second.json")) else None
+    sealed = reading_order(work, read)
     third = read("third.json") if os.path.exists(os.path.join(work, "third.json")) else None
     try:
         rules, facts = measure(stored["repo"], stored["target"], stored.get("config"), stored.get("ends"))
@@ -854,9 +861,40 @@ def checked(work):
     try:
         # Kept from when facts.py ran: the key is not needed, and not wanted, to make the page.
         facts["gitlab"] = stored.get("gitlab")
-        return build(facts, judgement, stored["repo"], rules, first, second, third)
+        model = build(facts, judgement, stored["repo"], rules, first, second, third)
     except (KeyError, TypeError, AttributeError, ValueError, IndexError, re.error) as e:
         raise Refused("judgement.json has the wrong shape near %s" % e)
+    model["second_sealed"] = sealed
+    return model
+
+
+def reading_order(work, read):
+    """Whether the second reader sealed its list, or None without a second list. The first list must be as it was
+    handed in, and the second as it was opened, or the page could pass off a first list written after the second was
+    read."""
+    there = {n: os.path.exists(os.path.join(work, n)) for n in ("second.json", SEALED["second"], READINGS)}
+    if not there["second.json"] and not there[SEALED["second"]]:
+        return None
+    if not there[READINGS]:
+        if not there["second.json"]:
+            raise Refused("the second reader's list is still sealed. Once first.json is written, run readers.py open %s: "
+                          "it hands in first.json and opens the list" % work)
+        raise Refused("second.json was not opened by readers.py, so nothing shows that first.json was written before it "
+                      "was read. Run readers.py open --unsealed %s: it records first.json as handed in now, and the page "
+                      "says that the second list was not sealed" % work)
+    readings = read(READINGS)
+    for name, who, when, why in (("first.json", "first", "handed in", "The judgement may change, first.json may not"),
+                                 ("second.json", "second", "opened", "A reader's list is never edited; a fix goes in "
+                                                                     "judgement.json")):
+        try:
+            with open(os.path.join(work, name), "rb") as f:
+                same = hashlib.sha256(f.read()).hexdigest() == readings[who]["sha256"]
+        except (OSError, KeyError, TypeError):
+            same = False
+        if not same:
+            raise Refused("%s has changed since it was %s. %s: run readers.py restore %s to put it back"
+                          % (name, when, why, work))
+    return bool(readings["second"].get("sealed_by_reader"))
 
 
 def main():

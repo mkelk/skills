@@ -630,14 +630,111 @@ class Judged(unittest.TestCase):
         write("judgement.json", judgement())
         with self.assertRaisesRegex(check.Refused, "first.json"):
             check.checked(work)
+        kept = ("first.json", "second.json", "judgement.json", "readings.json", "first.sealed.json", "second.sealed.json")
+        for name in kept[3:]:
+            write(name, {})
         write("first.json", {"places": []})
         write("second.json", {"findings": []})
         run()
         self.assertTrue(os.path.exists(os.path.join(work, "second.json")))
         repo.commit("more", {SERVICE: NEW.replace("ChargeFor(loaves);", "GiveBack(loaves);")})
         run()
-        for name in ("first.json", "second.json", "judgement.json"):
+        for name in kept:
             self.assertFalse(os.path.exists(os.path.join(work, name)), name)
+        self.assertEqual(len([n for n in os.listdir(work) if ".earlier-" in n]), len(kept))
+
+
+class ReadingOrder(unittest.TestCase):
+    """Intent (ten-change test): the first reader never opens the second reader's list before first.json is written,
+    and the page can show it."""
+
+    FINDING = {"findings": [{"id": "1", "title": "Room is never checked", "what": "An order needs no oven.",
+                             "path": SERVICE, "side": "new", "start": 5, "end": 5}]}
+    FIRST = {"places": [{"title": "Orders skip the oven", "ranges": [{"path": SERVICE, "start": 3, "end": 6}]}]}
+
+    def setUp(self):
+        self.repo = till_change(self)
+        self.work = tempfile.mkdtemp(prefix="report-order-")
+        self.addCleanup(shutil.rmtree, self.work)
+        subprocess.run([sys.executable, os.path.join(HERE, "..", "scripts", "facts.py"), "change", "--repo",
+                        self.repo.path, "--config", SHOP, "--out", self.work], check=True, capture_output=True)
+        given = judgement()
+        given["places"][0]["second"] = ["1"]
+        self.write("judgement.json", given)
+
+    def write(self, name, value):
+        with open(os.path.join(self.work, name), "w", encoding="utf-8") as f:
+            json.dump(value, f)
+
+    def readers(self, *args):
+        """readers.py's exit status and what it printed."""
+        done = subprocess.run([sys.executable, os.path.join(HERE, "..", "scripts", "readers.py")] + list(args) + [self.work],
+                              capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    def there(self, name):
+        return os.path.exists(os.path.join(self.work, name))
+
+    def banner(self):
+        model = check.checked(self.work)
+        page.remember(model, self.work)
+        return re.search(r'<div class="banner">(.*?)</div>', page.render(model), re.S).group(1)
+
+    def test_the_second_list_stays_sealed_until_the_first_is_handed_in(self):
+        self.write("second.json", self.FINDING)
+        self.assertEqual(self.readers("seal")[0], 0)
+        self.assertFalse(self.there("second.json"))
+        with open(os.path.join(self.work, "second.sealed.json"), encoding="utf-8") as f:
+            self.assertNotIn("Room is never checked", f.read())
+        status, said = self.readers("open")
+        self.assertNotEqual(status, 0)
+        self.assertIn("there is no first.json yet", said)
+        self.assertFalse(self.there("second.json"))
+        self.write("first.json", self.FIRST)
+        with self.assertRaisesRegex(check.Refused, "the second reader's list is still sealed"):
+            check.checked(self.work)
+        self.assertEqual(self.readers("open")[0], 0)
+        with open(os.path.join(self.work, "second.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), self.FINDING)
+        self.assertIn("its list stayed sealed until Claude had handed in its own", self.banner())
+
+    def test_a_list_changed_after_the_hand_in_is_refused_until_it_is_put_back(self):
+        self.write("second.json", self.FINDING)
+        self.readers("seal")
+        self.write("first.json", self.FIRST)
+        self.readers("open")
+        self.write("first.json", {"places": self.FIRST["places"] + self.FIRST["places"]})
+        with self.assertRaisesRegex(check.Refused, "first.json has changed since it was handed in.*readers.py restore"):
+            check.checked(self.work)
+        self.assertEqual(self.readers("restore")[0], 0)
+        check.checked(self.work)
+        self.write("second.json", {"findings": []})
+        with self.assertRaisesRegex(check.Refused, "second.json has changed since it was opened.*readers.py restore"):
+            check.checked(self.work)
+        self.readers("restore")
+        check.checked(self.work)
+
+    def test_an_unsealed_second_list_is_opened_only_when_asked_and_the_page_says_so(self):
+        self.write("first.json", self.FIRST)
+        self.write("second.json", self.FINDING)
+        with self.assertRaisesRegex(check.Refused, "second.json was not opened by readers.py"):
+            check.checked(self.work)
+        status, said = self.readers("open")
+        self.assertNotEqual(status, 0)
+        self.assertIn("may still be writing it", said)
+        self.assertEqual(self.readers("open", "--unsealed")[0], 0)
+        self.assertIn("<b>it did not seal its list</b>", self.banner())
+
+    def test_a_range_where_nothing_changed_is_refused_while_its_list_can_still_be_fixed(self):
+        wrong = {"findings": [dict(self.FINDING["findings"][0], start=1, end=1)]}
+        self.write("second.json", wrong)
+        status, said = self.readers("seal")
+        self.assertNotEqual(status, 0)
+        self.assertIn("second.json finding 1, “Room is never checked”, points at %s, line 1, where nothing changed." % SERVICE,
+                      said)
+        self.assertIn("then run readers.py seal again", said)
+        self.assertTrue(self.there("second.json"))
+        self.assertFalse(self.there("second.sealed.json"))
 
 
 BROWSER = shutil.which("chromium") or shutil.which("chromium-browser") or shutil.which("google-chrome")

@@ -659,7 +659,12 @@ def body(m):
            % ("Claude made this report from the code history and the GitLab text shown below it." if m["gitlab"]["source"] != "none" else
               "Claude made this report from the code history alone. <b>It did not see</b> the description, review comments, "
               "approvals, pipeline results or issue texts, because %s." % e(m["gitlab"]["why"]),
-              "" if m["second_ran"] else " <b>No second reader looked for what the first reader missed.</b>",
+              {True: " A second reader read the change on its own, and its list stayed sealed until Claude had handed "
+                     "in its own.",
+               False: " A second reader read the change on its own, but <b>it did not seal its list</b>, so nothing "
+                      "shows that Claude had not seen that list before writing its own.",
+               None: ""}[m["second_sealed"]] if m["second_ran"] else
+              " <b>No second reader looked for what the first reader missed.</b>",
               " <b>No third reader tried to prove the likely faults wrong.</b>" if m["faults"] and not m["third_ran"] else "",
               "" if m["report_may_leave"] else " This page holds code. The setup for this repository says the page stays on this computer.")]
 
