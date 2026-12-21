@@ -24,6 +24,10 @@ RULE_NAMES = {
 }
 
 
+# The most rows of code a part shows of one group of lines. The page says when it leaves lines out.
+CODE_ROOM = 200
+
+
 class Refused(Exception):
     pass
 
@@ -134,33 +138,68 @@ def cut(line, limit):
     return line if len(line) <= limit else line[:limit] + "\u2026"
 
 
-def side_by_side(repo, change, f, r, taken):
-    """Rows of old and new code around one range: (kind, old number, old text, new number, new text, moved)."""
+def aligned(repo, change, f):
+    """The file before and after the change, and its lines paired as (kind, old number, new number)."""
     old = blob(repo, change["base"], f["old_path"]) or [] if f["status"] != "A" else []
     new = blob(repo, change["head"], f["path"]) or [] if f["status"] != "D" else []
-    is_old = r.get("side") == "old"
-    moved_old, moved_new = expand(f["moved_old"]), expand(f["moved_new"])
     pairs, i, j = [], 1, 1
-    # git's own alignment: unchanged lines pair one to one, and each hunk pairs its two sides in order.
-    for a, b, c, d in f["hunks"] + [[len(old) + 1, 0, len(new) + 1, 0]]:
+    # git's own alignment: unchanged lines pair one to one, and each hunk pairs its two sides in order. The last,
+    # empty hunk sits after the last line of each side, so that the unchanged lines run to the end and no further.
+    for a, b, c, d in f["hunks"] + [[len(old), 0, len(new), 0]]:
         first_old, first_new = a if b else a + 1, c if d else c + 1
         while i < first_old and j < first_new:
             pairs.append(("same", i, j))
             i, j = i + 1, j + 1
         pairs += pair_up(old, new, a, b, c, d)
         i, j = first_old + b, first_new + d
+    return old, new, pairs
+
+
+def rows_of(f, old, new, pairs):
+    moved_old, moved_new = expand(f["moved_old"]), expand(f["moved_new"])
+    return [{"kind": kind, "old": o, "new": w,
+             "old_text": cut(old[o - 1], 400) if o and o <= len(old) else None,
+             "new_text": cut(new[w - 1], 400) if w and w <= len(new) else None,
+             "moved": (o in moved_old) or (w in moved_new)} for kind, o, w in pairs]
+
+
+def side_by_side(repo, change, f, r, taken):
+    """Rows of old and new code around one range: (kind, old number, old text, new number, new text, moved)."""
+    old, new, pairs = aligned(repo, change, f)
+    is_old = r.get("side") == "old"
     wanted = [n for n, (_, o, w) in enumerate(pairs)
               if (o if is_old else w) is not None and r["start"] <= (o if is_old else w) <= r["end"]]
     if not wanted:
         return []
     lo, hi = max(0, wanted[0] - 2), min(len(pairs), wanted[-1] + 3)
-    rows = []
-    for kind, o, w in pairs[lo:hi][:40]:
-        rows.append({"kind": kind, "old": o, "new": w,
-                     "old_text": cut(old[o - 1], 400) if o and o <= len(old) else None,
-                     "new_text": cut(new[w - 1], 400) if w and w <= len(new) else None,
-                     "moved": (o in moved_old) or (w in moved_new)})
-    return rows
+    return rows_of(f, old, new, pairs[lo:hi][:40])
+
+
+def windows(repo, change, f, lines, room):
+    """The rows around some changed lines of one file, two unchanged rows on each side, with a gap row where rows are
+    left out, at most room rows, and how many of the lines they show. A changed row holding none of the lines is
+    marked other, so that the page can show it as context."""
+    old, new, pairs = aligned(repo, change, f)
+    hit = [k for k, (_, o, w) in enumerate(pairs) if ("old", o) in lines or ("new", w) in lines]
+    spans = []
+    for k in hit:
+        if spans and k - 2 <= spans[-1][1]:
+            spans[-1][1] = min(len(pairs), k + 3)
+        else:
+            spans.append([max(0, k - 2), min(len(pairs), k + 3)])
+    rows, shown = [], 0
+    for lo, hi in spans:
+        # A run that does not fit whole stays out, so that what is shown always ends where its context ends.
+        if rows and len(rows) + 1 + hi - lo > room:
+            break
+        if rows:
+            rows.append({"kind": "gap"})
+        for row in rows_of(f, old, new, pairs[lo:hi][:room]):
+            mine = sum(1 for side in ("old", "new") if (side, row[side]) in lines)
+            row["other"] = row["kind"] == "change" and not mine
+            shown += mine
+            rows.append(row)
+    return rows, shown
 
 
 def fingerprint(repo, change, files, lines, exact=False):
@@ -477,22 +516,28 @@ def build(facts, judgement, repo, rules, first=None, second=None):
     if set(group) != every or sum(counts.values()) != total:
         raise Refused("the three groups hold %d lines, but the change has %d" % (sum(counts.values()), total))
 
-    unread, by_group = [], {}
-    for line, g in group.items():
-        by_group.setdefault(g, {}).setdefault(line[0], 0)
-        by_group[g][line[0]] += 1
-    for rule, (label, meaning) in RULE_NAMES.items():
-        if rule not in by_group:
-            continue
-        held = by_group[rule]
-        results = sorted({files[p]["proof"] for p in held if files[p]["proof"]})
-        if rule == "spacing":
-            result = meaning
-        elif rule == "small":
-            result = small["reason"]
-        else:
-            result = "; ".join(results) or meaning
-        unread.append({"label": label, "lines": sum(held.values()), "result": result, "files": sorted(held)})
+    def unread_rules(paths):
+        """For the lines of these files that can probably be approved unread: each rule, its lines and what it found."""
+        by_group, out = {}, []
+        for (path, _, _), g in group.items():
+            if path in paths:
+                by_group.setdefault(g, {}).setdefault(path, 0)
+                by_group[g][path] += 1
+        for rule, (label, meaning) in RULE_NAMES.items():
+            if rule not in by_group:
+                continue
+            held = by_group[rule]
+            results = sorted({files[p]["proof"] for p in held if files[p]["proof"]})
+            if rule == "spacing":
+                result = meaning
+            elif rule == "small":
+                result = small["reason"]
+            else:
+                result = "; ".join(results) or meaning
+            out.append({"label": label, "lines": sum(held.values()), "result": result, "files": sorted(held)})
+        return out
+
+    unread = unread_rules(set(files))
 
     notes = []
     for x in judgement.get("notes", [])[:8]:
@@ -573,6 +618,25 @@ def build(facts, judgement, repo, rules, first=None, second=None):
                       "changed lines: %s" % "; ".join(shared))
     for row in by_part:
         row["reason"] = text(reasons[row["name"]], "skim reason", 300) if row["skim"] else None
+    # Each part shows its lines to skim, and those that can probably be approved unread, side by side, so that the
+    # person can look at them on the page itself. The lines in points are shown with their points.
+    held = {"skim": {}, "unread": {}}
+    for (path, side, n), g in group.items():
+        if g != "close":
+            held["skim" if g == "skim" else "unread"].setdefault(path, set()).add((side, n))
+    for row in by_part:
+        row["code"] = {}
+        for k, lines in held.items():
+            blocks, left, room = [], [], CODE_ROOM
+            for path in sorted(p for p in row["files"] if p in lines):
+                rows, shown = windows(repo, change, files[path], lines[path], room) if room >= 8 else ([], 0)
+                if rows:
+                    blocks.append({"path": path, "rows": rows, "shown": shown, "lines": len(lines[path])})
+                    room -= len(rows)
+                if shown < len(lines[path]):
+                    left.append(path)
+            row["code"][k] = {"blocks": blocks, "left": left}
+        row["unread_by"] = unread_rules(set(row["files"])) if row["unread"] else []
     names_of = dict({a["id"]: a["name"] for a in rules["sensitive"]}, database="the database", settings="settings and pipeline")
     sensitive = [{"path": p, "areas": [names_of[a] for a in files[p]["areas"]],
                   "lines": sum(1 for (q, _, _), g in group.items() if q == p and g == "skim"),

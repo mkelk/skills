@@ -80,8 +80,9 @@ def file_link(path, files, label=None, noun="change"):
         e(f["url"]), hover(path + "\n" + file_tip(f)), e(label or path), changes)
 
 
-def file_tree(paths, files, counts=None):
-    """Files under their folder, so that the names can be read and the folder is written once."""
+def file_tree(paths, files, counts=None, chips=None):
+    """Files under their folder, so that the names can be read and the folder is written once. chips gives the
+    buttons that follow a file's name."""
     folders = {}
     for p in paths:
         folders.setdefault(p.rpartition("/")[0], []).append(p)
@@ -89,8 +90,9 @@ def file_tree(paths, files, counts=None):
     shared = os.path.commonpath(list(folders)) if len(folders) > 1 and all(folders) else ""
     out = []
     for folder, held in sorted(folders.items()):
-        rows = "".join("<li>%s%s</li>" % (file_link(p, files, p.rpartition("/")[2]),
-                                          ' <span class="meta">%s</span>' % plural(counts[p], "line") if counts else "")
+        rows = "".join("<li>%s%s%s</li>" % (file_link(p, files, p.rpartition("/")[2]),
+                                            ' <span class="meta">%s</span>' % plural(counts[p], "line") if counts else "",
+                                            chips(p) if chips else "")
                        for p in held)
         out.append('<div class="folder"><div class="dir">%s</div><ul>%s</ul></div>' % (e(os.path.relpath(folder, shared) if shared else folder or "(top folder)"), rows))
     under = '<p class="dir">All under %s</p>' % e(shared) if shared else ""
@@ -124,20 +126,24 @@ def words(old, new):
     return "".join(left), "".join(right)
 
 
-def code_view(block, files):
+def code_view(block, files, ident=None, note=None):
     out = []
     for r in block["rows"]:
+        if r["kind"] == "gap":
+            out.append('<div class="gap" role="separator" aria-label="Lines left out">\u22ef</div>')
+            continue
         old, new = r["old_text"], r["new_text"]
         if r["kind"] == "change" and old is not None and new is not None:
             old, new = words(old, new)
         else:
             old, new = None if old is None else e(old), None if new is None else e(new)
-        cls = "dr " + r["kind"] + (" moved" if r["moved"] else "")
+        cls = "dr " + r["kind"] + (" moved" if r["moved"] else "") + (" other" if r.get("other") else "")
         out.append('<div class="%s"><i>%s</i><code class="o%s">%s</code><i>%s</i><code class="w%s">%s</code></div>'
                    % (cls, r["old"] or "", " none" if old is None else "", old or "",
                       r["new"] or "", " none" if new is None else "", new or ""))
-    head = '<div class="dh"><span>%s</span><span>Before</span><span>After</span></div>' % file_link(block["path"], files)
-    return '<div class="diff">%s%s</div>' % (head, "".join(out))
+    head = '<div class="dh"><span>%s%s</span><span>Before</span><span>After</span></div>' % (
+        file_link(block["path"], files), ' <span class="meta">\u00b7 %s</span>' % e(note) if note else "")
+    return '<div class="diff"%s>%s%s</div>' % (' id="%s"' % e(ident) if ident else "", head, "".join(out))
 
 
 def cut_note(p):
@@ -398,10 +404,168 @@ def map_svg(parts, arrows, asked):
             dots += '<text class="bt" x="%.0f" y="%.0f">+%d</text>' % (x + 10 + 8 * 18, y + box_h - 12, len(p["places"]) - 8)
         box = ('<a href="%s" target="_blank" rel="noopener noreferrer"%s>%s</a>' % (e(p["url"]), hover(tip), inner) if p["url"]
                else "<g%s>%s</g>" % (hover(tip), inner))
-        out.append("<g%s>%s</g>" % (lasting(p), box + dots))
+        out.append('<g%s data-in="%s">%s</g>' % (lasting(p), " ".join(k for k in ("close", "skim", "unread") if p[k]), box + dots))
     label = "Map of the change: " + "; ".join("%s, %d lines" % (p["name"], p["lines"]) for p in parts)
     return '<div class="mapbox"><svg class="map" viewBox="-2 0 754 %.0f" role="group" aria-label="%s">%s%s</svg></div>' % (
         height, e(label), "".join(out), "".join(badges))
+
+
+# ---------- the change in parts ----------
+
+GROUPS = (("close", "p1", "In a point or settled by Claude", "In points"), ("skim", "p2", "Skim", "Skim"),
+          ("unread", "p3", "Can probably be approved unread", "Unread"))
+SEEN = {"close": "in a point or settled by Claude", "skim": "to skim", "unread": "that can probably be approved unread"}
+COUNT_TIPS = {"close": "Show the points that hold these %s", "skim": "Show these %s to skim",
+              "unread": "Show these %s and why they can probably be approved unread"}
+
+
+def showing(k, count, held, total):
+    """What the person sees while the table shows one group only."""
+    said = "You see only the %s %s." % (plural(count, "line"), SEEN[k])
+    if total == 1:
+        return said
+    where = ("both parts" if total == 2 else "all %d parts" % total) if held == total else "%d of the %d parts" % (held, total)
+    return "%s %s in %s." % (said, "It is" if count == 1 else "They are", where)
+
+
+def to_code(k, number, to, label):
+    """A count that shows only its group and goes to its lines."""
+    return '<button type="button" class="cnt" data-filter="%s" data-to="%s"%s>%s</button>' % (
+        k, e(to), hover(COUNT_TIPS[k] % plural(number, "line")), e(label))
+
+
+def part_rows(m, i, p, asked, position, settled):
+    """One part's row of the table and the row under it. While the person looks at one group, the row says why its
+    lines are in that group, and the row under it goes to them: the files that hold its lines in points, or its lines
+    to skim or to approve unread side by side."""
+    files, has = m["files"], [k for k, *_ in GROUPS if p[k]]
+    code = {(k, b["path"]): "part%d-%s-%d" % (i, k, j) for k in ("skim", "unread") for j, b in enumerate(p["code"][k]["blocks"])}
+
+    def chips(path):
+        f = files[path]
+        return ' <span class="chips">%s</span>' % "".join(
+            to_code(k, f[k], "part%d" % i if k == "close" else code.get((k, path), "part%d-%scode" % (i, k)),
+                    "%s %s" % (n(f[k]), {"close": "in points", "skim": "to skim", "unread": "unread"}[k]))
+            for k, *_ in GROUPS if f[k])
+
+    def held(k):
+        return [path for path in p["files"] if files[path][k]]
+
+    def where(k):
+        return '<p class="meta">The lines are in these files:</p>%s' % file_tree(held(k), files, {x: files[x][k] for x in held(k)})
+
+    why = {"all skim": '<span class="meta">Why a skim is enough: </span>%s' % t(p["reason"]) if p["reason"]
+           else '<span class="meta">Nothing to skim here.</span>'}
+    under = {"all": fold(plural(len(p["files"]), "file"), file_tree(p["files"], files, chips=chips))}
+    if p["close"]:
+        mine = sorted((x for x in p["places"] if "p%d" % x in position), key=lambda x: position["p%d" % x])
+        jumps = ['<li><button type="button" class="jump" data-jump="%d" data-open%s>Point %d</button> %s</li>'
+                 % (position["p%d" % x], hover("Opens the point with its code"), x, t(asked[position["p%d" % x]]["title"]))
+                 for x in mine]
+        jumps += ['<li><a class="jump" href="#p%d" data-open%s>Settled by Claude</a> %s</li>'
+                  % (x["id"], hover("Shows Claude's answer and its code, further down"), t(x["title"]))
+                  for x in settled if x["id"] in p["places"]]
+        why["close"] = ('<span class="meta">Read these lines with their points. Click one to open it with its code.</span>'
+                        '<ul class="jumps">%s</ul>' % "".join(jumps))
+        under["close"] = where("close")
+
+    def side_by_side(k):
+        """The part's lines of one group side by side, saying which files hold the lines it leaves out."""
+        held_here, said = p["code"][k], SEEN[k]
+        blocks = "".join(code_view(b, files, code[k, b["path"]], "%s %s" % (plural(b["lines"], "line"), said))
+                         for b in held_here["blocks"])
+        seen = sum(b["shown"] for b in held_here["blocks"])
+        rest = ('<p class="warn">This shows %s of the %s %s here. Open these files on the host for the rest:</p>%s'
+                % (n(seen), plural(p[k], "line"), said, file_tree(held_here["left"], files,
+                                                                  {x: files[x][k] for x in held_here["left"]}))
+                if held_here["left"] else "")
+        return '<details class="code" id="part%d-%scode"><summary>%s</summary>%s%s</details>' % (
+            i, k, e("Show the %s %s, in %s" % (plural(p[k], "line"), said, plural(len(held(k)), "file"))), blocks, rest)
+
+    if p["skim"]:
+        under["skim"] = side_by_side("skim")
+    if p["unread"]:
+        why["unread"] = ('<span class="meta">A rule says these lines can probably be approved unread.</span><ul class="p">%s</ul>'
+                         % "".join("<li><b>%s</b>, %s: %s</li>" % (e(u["label"]), plural(u["lines"], "line"),
+                                                                   e(sentence(u["result"]))) for u in p["unread_by"]))
+        under["unread"] = side_by_side("unread")
+    cells = "".join('<td data-h="%s" data-g="%s">%s</td>' % (label, k, to_code(k, p[k], "part%d" % i, n(p[k])) if p[k]
+                                                              else '<span class="zero">0</span>')
+                    for k, _, _, label in GROUPS)
+
+    def shown(blocks, named):
+        return "".join('<div class="for %s"%s>%s</div>' % (k, ' id="part%d-%s"' % (i, k) if named and k != "all" else "", v)
+                       for k, v in blocks.items())
+
+    return ('<tr class="top" id="part%d" data-has="%s"><th>%s<small>%s</small></th>%s<td>%s</td></tr>'
+            '<tr class="under" data-has="%s"><td colspan="5">%s</td></tr>') % (
+        i, " ".join(has), a(p["url"], p["name"], "Opens the largest code file of this part") if p["url"] else e(p["name"]),
+        t(p["what"]), cells, shown(why, False), " ".join(has), shown(under, True))
+
+
+def parts_section(m, parts, asked, position, settled):
+    """The map, the three groups and the part table, which shows one group at a time when the person picks one."""
+    counts, total, ids = m["counts"], m["totals"]["lines"], [x["id"] for x in m["areas"]]
+    out = ['<section id="parts"><h2>The change in parts</h2>']
+    if len(parts) >= 3:
+        out.append('<p class="sub">Each box is one part of the change. A blue number is one of your points, and clicking it takes '
+                   'you there. A letter on an arrow means one part calls another, and the list beside the map says how. '
+                   'Clicking a box opens its code.</p><div class="mapwrap">')
+        out.append(map_svg(parts, m["arrows"],
+                           {i: (position["p%d" % i], asked[position["p%d" % i]]["title"]) for p in parts for i in p["places"]}))
+        if m["arrows"]:
+            out.append('<ol class="arrows" type="A">%s</ol>' % "".join(
+                "<li>%s to %s: %s (%s)</li>" % (e(m["parts"][x["from"]]["name"]), e(m["parts"][x["to"]]["name"]),
+                                                   e(x["label"]), a(x["url"], x["at"])) for x in m["arrows"]))
+        out.append("</div>")
+    share = lambda k: "%d%%" % round(100 * counts[k] / total) if total else "0%"
+    out.append('<div class="bar" role="img" aria-label="%d lines in points, %d to skim, %d that can probably be approved unread">%s</div>'
+               % (counts["close"], counts["skim"], counts["unread"], "".join(
+                   '<i data-g="%s" style="flex:%d;background:var(--%s)"></i>' % (k, counts[k], col)
+                   for k, col, _, _ in GROUPS if counts[k])))
+    out.append('<div class="piles">%s</div>' % "".join(
+        '<button type="button" class="pile" data-filter="%s" aria-pressed="false" data-showing="%s"%s%s>'
+        '<span class="sw" style="background:var(--%s)"></span> %s<b>%s, %s</b></button>'
+        % (k, e(showing(k, counts[k], sum(1 for p in m["parts"] if p[k]), len(m["parts"]))),
+           hover(GROUP_TIPS[k] + "\nClick to see only these lines. Click again to see every line."),
+           "" if counts[k] else " disabled", col, label, plural(counts[k], "line"), share(k))
+        for k, col, label, _ in GROUPS))
+    told = "Click a group to see only its lines. Click a number in the table to go to those lines in that part."
+    out.append('<p id="showing" class="note" aria-live="polite" data-hint="%s"><span>%s</span> '
+               '<button type="button" class="jump" data-filter="" hidden>Show every line</button></p>' % (e(told), e(told)))
+    out.append('<table class="r parts"><tr><th>Part</th>%s<th></th></tr>%s</table>' % (
+        "".join("<th>%s</th>" % hint(label, GROUP_TIPS[k]) for k, _, _, label in GROUPS),
+        "".join(part_rows(m, i, p, asked, position, settled) for i, p in enumerate(m["parts"]))))
+    if m["unasked"]:
+        out.append('<div data-has="skim"><h3>%s code with no question (%d)</h3><p class="sub">Every other changed server function or class '
+                   'in those files has lines in a point or in a question Claude settled. For the ones below, Claude says why '
+                   'a skim is enough. Claude ran no tests.</p><table class="r why">%s</table></div>' % (e(listed(ids).capitalize()), len(m["unasked"]), "".join(
+                       '<tr><th>%s<small>%s · %s%s</small></th><td>%s</td></tr>'
+                       % (a(x["url"], "Outside any function" if x["name"] == "(top of file)" else x["name"]),
+                          file_link(x["path"], m["files"]), plural(x["lines"], "line"), ", all removed" if x["removed"] else "",
+                          t(x["why"])) for x in m["unasked"])))
+    if m["sensitive_skim"]:
+        out.append('<div data-has="skim">%s</div>' % fold("Server files about %s where some lines are only to skim (%d)"
+                        % (listed(ids + ["the database", "settings"], "or"), len(m["sensitive_skim"])), '<table class="r why">%s</table>' % "".join(
+                            '<tr><th>%s<small>%s · %s</small></th><td>%s</td></tr>'
+                            % (file_link(x["path"], m["files"]), e(", ".join(x["areas"])), plural(x["lines"], "line"), t(x["why"]))
+                            for x in m["sensitive_skim"])))
+    if m["unread"]:
+        out.append('<div data-has="unread">%s</div>' % fold("Why %s can probably be approved unread" % plural(counts["unread"], "line"),
+                        '<table class="r">%s</table>' % "".join(
+                            '<tr><th>%s<small>%s</small></th><td>%s%s</td></tr>'
+                            % (e(u["label"]), plural(u["lines"], "line"), e(sentence(u["result"])),
+                               fold(plural(len(u["files"]), "file"), file_tree(u["files"], m["files"]))) for u in m["unread"])))
+    if m["unplaced"]:
+        out.append('<div data-has="skim"><h3>Files the setup does not place (%d)</h3><p class="sub">No path group in this repository\'s setup '
+                   'matches these files, so the report never counts them as fine to approve unread. Run '
+                   '<code>/pr-report setup</code> to place them.</p>%s</div>' % (len(m["unplaced"]), file_tree(m["unplaced"], m["files"])))
+    if m["not_named"]:
+        out.append(fold("Functions are not named in %s" % plural(len(m["not_named"]), "file"),
+                        '<p class="sub">No language add-on in the setup reads these files. The report counts them by '
+                        'file and does not list their functions.</p>%s' % file_tree(m["not_named"], m["files"])))
+    out.append("</section>")
+    return "".join(out)
 
 
 # ---------- the page ----------
@@ -495,68 +659,7 @@ def body(m, ask=False):
     out.append('<section><h2>Where the risk is</h2><p class="sub">Each direction is low, medium or high. There is no overall score.</p>'
                '<div class="two">%s<table class="why">%s</table></div></section>' % (radar_svg(m["radar"], short), radar))
 
-    # The map and the three groups use the same parts.
-    out.append('<section><h2>The change in parts</h2>')
-    if len(parts) >= 3:
-        out.append('<p class="sub">Each box is one part of the change. A blue number is one of your points, and clicking it takes '
-                   'you there. A letter on an arrow means one part calls another, and the list beside the map says how. '
-                   'Clicking a box opens its code.</p><div class="mapwrap">')
-        out.append(map_svg(parts, m["arrows"],
-                           {i: (position["p%d" % i], asked[position["p%d" % i]]["title"]) for p in parts for i in p["places"]}))
-        if m["arrows"]:
-            out.append('<ol class="arrows" type="A">%s</ol>' % "".join(
-                "<li>%s to %s: %s (%s)</li>" % (e(m["parts"][x["from"]]["name"]), e(m["parts"][x["to"]]["name"]),
-                                                   e(x["label"]), a(x["url"], x["at"])) for x in m["arrows"]))
-        out.append("</div>")
-    share = lambda k: "%d%%" % round(100 * counts[k] / total) if total else "0%"
-    out.append('<div class="bar" role="img" aria-label="%d lines in points, %d to skim, %d that can probably be approved unread">%s</div>'
-               % (counts["close"], counts["skim"], counts["unread"], "".join(
-                   '<i style="flex:%d;background:var(--%s)"></i>' % (counts[k], col)
-                   for k, col in (("close", "p1"), ("skim", "p2"), ("unread", "p3")) if counts[k])))
-    out.append('<div class="piles">%s</div>' % "".join(
-        '<div%s tabindex="0"><span class="sw" style="background:var(--%s)"></span> %s<b>%s, %s</b></div>'
-        % (hover(GROUP_TIPS[k]), col, label, plural(counts[k], "line"), share(k))
-        for k, col, label in (("close", "p1", "In a point or settled by Claude"), ("skim", "p2", "Skim"),
-                              ("unread", "p3", "Can probably be approved unread"))))
-    rows = "".join('<tr class="top"><th>%s<small>%s</small></th><td data-h="In points">%s</td><td data-h="Skim">%s</td><td data-h="Unread">%s</td>'
-                   '<td>%s</td></tr><tr class="under"><td colspan="5">%s</td></tr>' % (
-                       a(p["url"], p["name"], "Opens the largest code file of this part") if p["url"] else e(p["name"]), t(p["what"]),
-                       n(p["close"]), n(p["skim"]), n(p["unread"]),
-                       '<span class="meta">Why a skim is enough: </span>%s' % t(p["reason"]) if p["reason"] else '<span class="meta">Nothing to skim here.</span>',
-                       fold(plural(len(p["files"]), "file"), file_tree(p["files"], m["files"])))
-                   for p in m["parts"])
-    out.append('<table class="r parts"><tr><th>Part</th>%s<th></th></tr>%s</table>' % (
-        "".join("<th>%s</th>" % hint(label, GROUP_TIPS[k]) for k, label in (("close", "In points"), ("skim", "Skim"), ("unread", "Unread"))),
-        rows))
-    if m["unasked"]:
-        out.append('<h3>%s code with no question (%d)</h3><p class="sub">Every other changed server function or class '
-                   'in those files has lines in a point or in a question Claude settled. For the ones below, Claude says why '
-                   'a skim is enough. Claude ran no tests.</p><table class="r why">%s</table>' % (e(listed(ids).capitalize()), len(m["unasked"]), "".join(
-                       '<tr><th>%s<small>%s · %s%s</small></th><td>%s</td></tr>'
-                       % (a(x["url"], "Outside any function" if x["name"] == "(top of file)" else x["name"]),
-                          file_link(x["path"], m["files"]), plural(x["lines"], "line"), ", all removed" if x["removed"] else "",
-                          t(x["why"])) for x in m["unasked"])))
-    if m["sensitive_skim"]:
-        out.append(fold("Server files about %s where some lines are only to skim (%d)"
-                        % (listed(ids + ["the database", "settings"], "or"), len(m["sensitive_skim"])), '<table class="r why">%s</table>' % "".join(
-                            '<tr><th>%s<small>%s · %s</small></th><td>%s</td></tr>'
-                            % (file_link(x["path"], m["files"]), e(", ".join(x["areas"])), plural(x["lines"], "line"), t(x["why"]))
-                            for x in m["sensitive_skim"])))
-    if m["unread"]:
-        out.append(fold("Why %s can probably be approved unread" % plural(counts["unread"], "line"),
-                        '<table class="r">%s</table>' % "".join(
-                            '<tr><th>%s<small>%s</small></th><td>%s%s</td></tr>'
-                            % (e(u["label"]), plural(u["lines"], "line"), e(sentence(u["result"])),
-                               fold(plural(len(u["files"]), "file"), file_tree(u["files"], m["files"]))) for u in m["unread"])))
-    if m["unplaced"]:
-        out.append('<h3>Files the setup does not place (%d)</h3><p class="sub">No path group in this repository\'s setup '
-                   'matches these files, so the report never counts them as fine to approve unread. Run '
-                   '<code>/pr-report setup</code> to place them.</p>%s' % (len(m["unplaced"]), file_tree(m["unplaced"], m["files"])))
-    if m["not_named"]:
-        out.append(fold("Functions are not named in %s" % plural(len(m["not_named"]), "file"),
-                        '<p class="sub">No language add-on in the setup reads these files. The report counts them by '
-                        'file and does not list their functions.</p>%s' % file_tree(m["not_named"], m["files"])))
-    out.append("</section>")
+    out.append(parts_section(m, parts, asked, position, settled))
 
     if m["proof"]:
         head = "".join("<th>%s</th>" % e(col) for col in m["proof"]["columns"])
