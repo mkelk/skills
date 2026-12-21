@@ -66,12 +66,15 @@ with it through `--config`, as the script prints.
    again. The page is refused without it.
 4. Put the two lists together in `<work folder>/judgement.json`: "The judgement" in `references/reading.md`. Write
    every text in it by `references/writing.md`.
-5. Check and page. `python3 <skill>/scripts/page.py <work folder>`
+5. The third reader, when `judgement.json` has a `fault` place. `python3 <skill>/scripts/third.py <work folder>`, then
+   a fresh agent that gets only the text under "The third reader" in `references/reading.md`, the work folder and the
+   repository path. It writes `third.json`. Change `judgement.json` afterwards and the third reader must look again.
+6. Check and page. `python3 <skill>/scripts/page.py <work folder>`
    If it is refused, fix `judgement.json` and run again. Never edit `facts.json`, the scripts or the setup file to get
    past it.
-6. Look at the page in a browser in light, in dark and at 390 pixels wide, and answer a few points to see the verdict
+7. Look at the page in a browser in light, in dark and at 390 pixels wide, and answer a few points to see the verdict
    change. If you have no browser, say that this was not done.
-7. Give the person the path of the HTML file and the line the script printed. When the report lists files that no
+8. Give the person the path of the HTML file and the line the script printed. When the report lists files that no
    path group places, offer to add them to the setup file.
 
 ## What the setup and the fixed rules decide
@@ -79,6 +82,8 @@ with it through `--config`, as the script prints.
 - You never set the result, and you cannot move a line to less reading than the rules give it.
 - A setup that no person has confirmed on sample changes never gets a whole change called fine to approve unread.
 - A change to the setup file itself is always a point of its own.
+- The third reader can mark a fault "not a fault", and the page then asks it as a point only a person decides, with
+  the reason shown. It never drops a point and never lowers a line's reading.
 - A line that looks like a key or password (a fixed scan of added lines) must be in a point that is never `settled`,
   its value is masked everywhere, and its file is never approved unread. Never write such a value in any text.
 - A file the setup places in no path group is listed and never counted as fine to approve unread.

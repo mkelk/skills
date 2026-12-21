@@ -37,7 +37,7 @@ verdict by a fixed rule.
 |---|---|---|
 | Warn when changed lines hold a key or password, with the value masked | Reflektor | Built: `scripts/keys.py` and the checks in `facts.py` and `check.py`. |
 | Ask whether the change leaves docs out of date | pr-human-guide | Built: the `stale_docs` checklist item and `stale_docs` in the facts. |
-| A third reader that tries to prove each probable fault wrong. It may mark a fault but never hide it or lower a line's reading; a fault it calls wrong becomes a decision place with its reason. | github-review-pr | Later, after the planned test on ten finished merge requests shows how many faults are false alarms. |
+| A third reader that tries to prove each probable fault wrong. It may mark a fault but never hide it or lower a line's reading; a fault it calls wrong becomes a decision place with its reason. | github-review-pr | Built: `scripts/third.py`, the `third.json` check in `check.py` and the note on the page. The ten-request test did not count false alarms, so its rate is still unknown; the third reader is built so that it can only mark a fault, never hide it. |
 | A reading time for the close reading, shown beside the verdict. A time, not a risk score. | Reflektor, gitStream | Later, after the same test. |
 
 Left out: Cursor's plain-words outlines of long code, because an earlier choice left out code shown as a summary.

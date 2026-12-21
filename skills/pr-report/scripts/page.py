@@ -51,6 +51,12 @@ def hint(label, tip, tag="span"):
 
 KIND_TIPS = {"fault": "Claude read the code and thinks something is wrong. You decide whether it must be fixed.",
              "decide": "The code alone cannot answer this: a business choice, or something Claude could not see."}
+THIRD = {"confirmed": "A third reader tried to prove this wrong and could not",
+         "not_confirmed": "A third reader could not confirm this either way",
+         "wrong": "A third reader thinks this is not a fault"}
+THIRD_TIPS = {"confirmed": "A fresh Claude reader, given only the finding and the code, looked for a reason it is not a fault and found none.",
+              "not_confirmed": "A fresh Claude reader, given only the finding and the code, could neither confirm it nor prove it wrong.",
+              "wrong": "A fresh Claude reader says the code does not do what the finding says. The point stays, and only you can decide it."}
 FOUND_TIPS = {"both": "Two separate Claude readers, neither seeing the other's list, both raised this.",
               "first": "The second reader, working without this list, did not raise it.",
               "second": "Only the reader that had not seen the first list raised this."}
@@ -229,9 +235,13 @@ def points(m):
                 (plural(p["covered"], "changed line"), "Changed lines that belong to this point.")]
         if p["found"]:
             meta.append((FOUND[p["found"]], FOUND_TIPS[p["found"]]))
+        if p["third"]:
+            meta.append((THIRD[p["third"]["verdict"]], THIRD_TIPS[p["third"]["verdict"]]))
         if p["since"]:
             meta.append((p["since"], "Compared with the last report made in the same work folder."))
         notes = []
+        if p["third"]:
+            notes.append("Third reader: %s" % p["third"]["reason"])
         if p["outside"]:
             notes.append("%s of these lines did not come through a smaller %s." % (n(p["outside"]), noun))
         if p["keys"]:
@@ -644,12 +654,13 @@ def body(m):
                                                                 e(m["setup"]["origin"])))
     out = ['<header><div class="meta">%s</div><h1>%s</h1><p class="note">%s</p>' % (" · ".join(meta), t(m["title"]), t(m["summary"])),
            '<div class="banner">%s Claude ran no tests and saw no running screens. Scripts '
-           'counted the lines and checked the links. The points, the answers and the explanations are Claude\'s judgement.%s%s'
+           'counted the lines and checked the links. The points, the answers and the explanations are Claude\'s judgement.%s%s%s'
            '</div></header>'
            % ("Claude made this report from the code history and the GitLab text shown below it." if m["gitlab"]["source"] != "none" else
               "Claude made this report from the code history alone. <b>It did not see</b> the description, review comments, "
               "approvals, pipeline results or issue texts, because %s." % e(m["gitlab"]["why"]),
               "" if m["second_ran"] else " <b>No second reader looked for what the first reader missed.</b>",
+              " <b>No third reader tried to prove the likely faults wrong.</b>" if m["faults"] and not m["third_ran"] else "",
               "" if m["report_may_leave"] else " This page holds code. The setup for this repository says the page stays on this computer.")]
 
     settled = [p for p in m["places"] if p["kind"] == "settled"]
