@@ -28,7 +28,8 @@ Read that page before your own reading.
 
 ## The setup file
 
-Each repository has one data-only setup file that says how its files are grouped, what is sensitive and what to ask.
+Each repository has one data-only setup file that says how its files are grouped, what is sensitive, what to ask and
+what a reader of the repository should know (`notes`, which both readers get first in `candidates.md`).
 It lives in the repository as `.config/pr-report/config.json`, committed, so that the whole team gets the same
 reports. It is looked for in this order:
 
@@ -61,17 +62,21 @@ with it through `--config`, as the script prints.
    the report says that it was made without GitLab text. Tell the person which it is. `--no-gitlab` reads none, for any test of the skill's own quality.
 2. When `facts.py` has finished, start the second reader before you form your own list, so that the two are
    independent: a fresh agent that gets only the text under "The second reader" in `references/reading.md`, the work
-   folder and the repository path. It writes `second.json`. Do not read it until step 4.
-3. Your own reading: "Your reading" in `references/reading.md`. Write `<work folder>/first.json` and do not change it
-   again. The page is refused without it.
+   folder, the repository path and the path of `<skill>/scripts/readers.py`. It writes `second.json` and seals it with
+   `readers.py seal`, which puts the list out of sight. Do not read it, sealed or not, until step 4.
+3. Your own reading: "Your reading" in `references/reading.md`. Write `<work folder>/first.json`, then hand it in:
+   `python3 <skill>/scripts/readers.py open <work folder>`. Only that opens `second.json`. If the second reader has not
+   replied yet, wait for it. If it replied without sealing, `open --unsealed` opens its list, and the page says that it
+   was not sealed. The page is refused without `first.json`, with a `second.json` that `readers.py` did not open, and
+   with either list changed since: `readers.py restore <work folder>` puts both back.
 4. Put the two lists together in `<work folder>/judgement.json`: "The judgement" in `references/reading.md`. Write
    every text in it by `references/writing.md`.
 5. The third reader, when `judgement.json` has a `fault` place. `python3 <skill>/scripts/third.py <work folder>`, then
    a fresh agent that gets only the text under "The third reader" in `references/reading.md`, the work folder and the
    repository path. It writes `third.json`. Change `judgement.json` afterwards and the third reader must look again.
 6. Check and page. `python3 <skill>/scripts/page.py <work folder>`
-   If it is refused, fix `judgement.json` and run again. Never edit `facts.json`, the scripts or the setup file to get
-   past it.
+   If it is refused, fix `judgement.json` and run again; the refusal says what to write. Never edit `facts.json`, the
+   readers' lists, the scripts or the setup file to get past it.
 7. Look at the page in a browser in light, in dark and at 390 pixels wide, and answer a few points to see the verdict
    change. If you have no browser, say that this was not done.
 8. Give the person the path of the HTML file and the line the script printed. When the report lists files that no

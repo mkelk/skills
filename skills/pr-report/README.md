@@ -18,15 +18,21 @@ report on a real Ghost change. It is one file that opens in any browser.
 ## Three layers
 
 - **The skill**: measuring, two independent readings, a third that tries to prove each probable fault wrong, a check that refuses anything that does not hold, and the page.
+  The second reader seals its list (`scripts/readers.py seal`), and only handing in the first list opens it
+  (`readers.py open`), so the page can say that the first list was written without seeing the second.
 - **Add-ons**: GitLab and GitHub for finding and linking a change; .NET and TypeScript for naming functions. Any other
-  language still works, without function names. Changed functions and classes in a sensitive area are listed for web
-  page code as well as server code; each needs a point or its own reason to skim. A new code file of 200 or more added
-  lines needs at least one point, and the report says when one sensitive area takes in more than half of the change's
-  code, because a word in its pattern may be the product's or company's name.
+  language still works, without function names. With .NET, a new migration's generated model and the model snapshot
+  can be approved unread when they described the same database in the commit that made the migration. Changed
+  functions and classes in a sensitive area are listed for web page code as well as server code; each needs a point or
+  its own reason to skim. A new code file of 200 or more added lines needs at least one point, and the report says
+  when one sensitive area takes in more than half of the change's code, because a word in its pattern may be the
+  product's or company's name.
 - **One setup file per repository**, data only, committed as `.config/pr-report/config.json` so that the whole team
   gets the same reports. Without one there is no report: a short talk makes it, looking at the repository first and
   asking only what the code cannot show, and ends by proposing to commit it. A setup given with `--config` is used
-  instead, and a private one kept on one computer is used only where the repository has none.
+  instead, and a private one kept on one computer is used only where the repository has none. Its `notes`, up to
+  twelve short texts on what a reader of the repository should know, reach both readers before they read; they change
+  no rule.
 
 ## Install
 
@@ -64,6 +70,8 @@ notice is beside them). Keep the guide true to this README when either changes.
   the point. A fault it calls wrong stays a point, now one only a person decides; it never drops a point or lowers a
   line's reading. Without `third.json` the page says no third reader looked. How often it is right has not been
   measured.
+- When the page is refused, the refusal says what to write: each missing reason to skim by its exact key and what it
+  is about. A reader's range that takes in no changed line costs one sentence on the page, not the page.
 - A setup that no person has confirmed on sample changes never calls a whole change fine to approve unread.
 - The team's setup file is read as it was before the change it judges, so a pull request cannot loosen its own
   rules.

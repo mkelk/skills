@@ -13,7 +13,8 @@ Read, do not ask. Say what you found and where.
   files, database changes, build units, the folders fixed most, and paths with words that may mark costly code.
 - `AGENTS.md`, `CLAUDE.md`, the README, contribution and review notes, pipeline files and the pull request template.
 - Running the talk again: read the saved setup first (`setupfile.py where <repo>` says where it is and whether it is
-  committed). Keep what the person wrote or corrected, and ask only about what changed in the repository.
+  committed). Keep what the person wrote or corrected, the `notes` included, and ask only about what changed in the
+  repository.
 
 ## 2. Ask what the repository cannot show
 
@@ -35,7 +36,9 @@ Do not ask about the sorting of changes yet: it depends on these answers, and it
 
 Start from `scripts/starter.json` and change it with the answers. `references/setup-file.md` describes every field;
 "never" to small changes is `"limits": {"small_logic_lines": 0}`. Keep `"confirmed": false`. Put no person's name in
-it: it holds rules about the repository and nothing else. Save the draft outside the working copy, and check it:
+it: it holds rules about the repository and nothing else. `notes` starts empty; it is where the team later writes what
+reports on its changes kept missing, and both readers get it before they read. Save the draft outside the working
+copy, and check it:
 
     python3 <skill>/scripts/setupfile.py check <draft>
 

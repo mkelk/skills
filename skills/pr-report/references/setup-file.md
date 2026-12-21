@@ -23,6 +23,7 @@ regular expressions; path patterns are searched, so anchor them with `^` where t
 | `limits` | | `small_logic_lines` (30; `0` means that no whole change is ever called fine to approve unread), `behaviour_high_lines` (200), `history_days` (365), `history_max_files` (25) |
 | `translation_source` | | The language code of the source translation file (`en`) |
 | `report_may_leave` | | Whether a report may be uploaded or sent (`false`) |
+| `notes` | | Up to twelve texts of at most 500 characters: what a reader of this repository should know that the code does not show, such as where its mistakes tend to hide. Both readers get them first in `candidates.md`. They change no rule |
 | `confirmed` | yes | `true` only after a person was shown how one or two finished changes are sorted and said that nothing looks wrong |
 | `samples` | | The changes they were shown |
 

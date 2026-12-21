@@ -281,7 +281,7 @@ cd Ghost</code></pre>
 <thead><tr><th>Worry</th><th>What the skill does about it</th></tr></thead>
 <tbody>
 <tr><td>The AI makes up a finding</td><td>Every statement links to a real line, and the check refuses the page when a link points at nothing. A statement it could not back says "no link to the code".</td></tr>
-<tr><td>One reader misses something</td><td>A second agent reads the same change without seeing the first list. The page marks which points both raised.</td></tr>
+<tr><td>One reader misses something</td><td>A second agent reads the same change without seeing the first list. It seals its own list, and only handing in the first list opens it, so neither list is written from the other. The page marks which points both raised and says whether the second list was sealed.</td></tr>
 <tr><td>A finding is a false alarm</td><td>After the judgement, a third agent gets only each probable fault and the code, and tries to prove it wrong. The page shows its verdict and reason beside the point. If it calls a fault wrong, the point stays and becomes one only a person decides; it never drops a point or lowers a line's reading. When the report has faults and no third reader looked, the page says so.</td></tr>
 <tr><td>The AI decides the verdict</td><td>It cannot. A fixed rule in the page turns your answers into the verdict. Claude cannot move a line to less reading than the rules give it.</td></tr>
 <tr><td>"Fine to approve unread" is wrong for my code</td><td>It is never said until a person has confirmed the setup on sample changes. Files no rule places are listed and never counted as unread.</td></tr>
@@ -304,7 +304,7 @@ cd Ghost</code></pre>
   <li><p><b>Pick one repository and one person.</b> Choose a repository where review is slow and a few areas, such as payments, access or personal data, clearly matter more than the rest.</p></li>
   <li><p><b>Run the setup talk.</b> <code>/pr-report setup</code> first scans the repository and then asks up to five short questions, each with a proposal: what hurts most if it goes wrong, which kinds of users see different things, what may be skipped, whether small changes elsewhere may be called fine unread, and whether a report may be shown to others.</p></li>
   <li><p><b>Confirm it on sample changes.</b> The talk sorts three finished changes and shows you the sorting. You correct what looks wrong. Only then is the setup marked confirmed.</p></li>
-  <li><p><b>Test it on ten merged changes.</b> Run reports on changes that merged months ago and compare with what later had to be fixed. This is the cheapest honest check of whether the points land where the problems were. Fix the setup, not the report.</p></li>
+  <li><p><b>Test it on ten merged changes.</b> Run reports on changes that merged months ago and compare with what later had to be fixed. This is the cheapest honest check of whether the points land where the problems were. Fix the setup, not the report: what the readers kept missing goes in the setup's notes, which both readers get before they read.</p></li>
   <li><p><b>Commit the setup.</b> The talk saves it in the repository as <code>.config/pr-report/config.json</code> and offers to commit it. Once it is merged, every reviewer gets the same sorting, and a change to the rules goes through review like any other change. While one person is still trying the skill, the setup can stay private on their computer instead; it is used only until the team commits one. Several repositories each get their own file; the agent never invents one.</p></li>
   <li><p><b>Put it in the review flow.</b> Reviewers open the report first, settle the points, and read the close pile. Authors can run it before asking for review, so the points are answered in the pull request.</p></li>
 </ol>
@@ -322,7 +322,7 @@ cd Ghost</code></pre>
 "checklist": [ ... ten questions such as "What a member pays" ... ],
 "report_may_leave": true,
 "confirmed": false</code></pre>
-<p>The full list of fields is in <a href="references/setup-file.md"><code>references/setup-file.md</code></a>. <code>python3 scripts/setupfile.py check &lt;file&gt;</code> tells you whether a file is usable.</p>
+<p>A <code>notes</code> list, up to twelve short texts, holds what a reader of the repository should know that the code does not show. It changes no rule. The full list of fields is in <a href="references/setup-file.md"><code>references/setup-file.md</code></a>. <code>python3 scripts/setupfile.py check &lt;file&gt;</code> tells you whether a file is usable.</p>
 </details>
 
 </section>
