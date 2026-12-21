@@ -659,7 +659,12 @@ def body(m):
            % ("Claude made this report from the code history and the GitLab text shown below it." if m["gitlab"]["source"] != "none" else
               "Claude made this report from the code history alone. <b>It did not see</b> the description, review comments, "
               "approvals, pipeline results or issue texts, because %s." % e(m["gitlab"]["why"]),
-              "" if m["second_ran"] else " <b>No second reader looked for what the first reader missed.</b>",
+              {True: " A second reader read the change on its own, and its list stayed sealed until Claude had handed "
+                     "in its own.",
+               False: " A second reader read the change on its own, but <b>it did not seal its list</b>, so nothing "
+                      "shows that Claude had not seen that list before writing its own.",
+               None: ""}[m["second_sealed"]] if m["second_ran"] else
+              " <b>No second reader looked for what the first reader missed.</b>",
               " <b>No third reader tried to prove the likely faults wrong.</b>" if m["faults"] and not m["third_ran"] else "",
               "" if m["report_may_leave"] else " This page holds code. The setup for this repository says the page stays on this computer.")]
 
@@ -784,6 +789,11 @@ def body(m):
         worth.append("%s cannot be read as text, so no line count covers %s: %s." % (
             plural(len(m["binaries"]), "file"), "it" if len(m["binaries"]) == 1 else "them",
             ", ".join(file_link(p, m["files"], p.rsplit("/", 1)[-1]) for p in m["binaries"])))
+    worth += ["The %s reader's %s %s, “%s”, points at %s, where nothing changed. %s" % (
+        x["who"], "finding" if x["who"] == "second" else "place", e(x["id"]), t(x["title"]),
+        e(listed(x["where"])), "Claude kept it in a point by its number." if x["kept"] and x["who"] == "second" else
+        "Its other lines put it in a point." if x["kept"] else "Claude did not make it a point; the reason is listed below.")
+        for x in m["slips"]]
     worth += [e(x) for x in m["pipeline_notes"]]
     out.append('<section><h2>Worth knowing</h2><ul class="p">%s</ul>' % "".join("<li>%s</li>" % w for w in worth or ["Nothing more."]))
     if m["not_points"]:

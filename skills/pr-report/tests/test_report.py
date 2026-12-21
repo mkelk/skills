@@ -348,6 +348,13 @@ def plain(**changes):
     return dict(judgement(), **dict({"places": [], "skim_reasons": {"Desk": "Seen."}}, **changes))
 
 
+def lacking(test, build):
+    """The keys a skim_reasons refusal asks for, each with what its line says it needs, in the refusal's order."""
+    with test.assertRaisesRegex(check.Refused, "skim_reasons lacks") as caught:
+        build()
+    return re.findall(r'^  ("[^"]*"): "<(.*)>",$', str(caught.exception), re.M)
+
+
 class Judged(unittest.TestCase):
     def setUp(self):
         # Outside the repository, so that committing there never picks up the report's own files.
@@ -521,8 +528,11 @@ class Judged(unittest.TestCase):
         given = plain(places=judgement()["places"])
         given["places"][0].update(ranges=[{"path": SERVICE, "start": 7, "end": 7}], proof=[{"path": SERVICE, "line": 7}])
         given["skim_reasons"] = {"Desk": "Seen.", SERVICE: "Seen as one file."}
-        with self.assertRaisesRegex(check.Refused, "2 entries: %s:Slots, %s:Cancel$" % (SERVICE, SERVICE)):
-            self.build(repo, given)
+        asked = lacking(self, lambda: self.build(repo, given))
+        self.assertEqual([k for k, _ in asked], ['"%s:Slots"' % SERVICE, '"%s:Cancel"' % SERVICE])
+        # The removed function has only lines before the change, and the refusal points at them.
+        self.assertIn("(new 12-12; old 12-12)", asked[0][1])
+        self.assertIn("(old 15-15, 17-17)", asked[1][1])
         given["skim_reasons"].update({SERVICE + ":Slots": "Only the count moved.", SERVICE + ":Cancel": "only  the count moved"})
         with self.assertRaisesRegex(check.Refused, "one sentence.*: %s:Slots, %s:Cancel$" % (SERVICE, SERVICE)):
             self.build(repo, given)
@@ -554,6 +564,35 @@ class Judged(unittest.TestCase):
         self.assertIn("Bake (line 21)\n    changed lines: new 21-21, 23-23; old 19-19, 21-21\n"
                       "- %s:Bake (line 26)\n    changed lines: new 26-26, 28-28; old 24-24, 26-26\n" % SERVICE,
                       facts.digest(found, shop()))
+
+    def test_a_reader_range_where_nothing_changed_costs_a_sentence_not_the_page(self):
+        # Intent (ten-change test): one second-reader range that misses the change left no page at all. A reader's file
+        # is never edited once written, so the judgement keeps the finding by its number or drops it, and the page says so.
+        repo = till_change(self)
+        found = {"findings": [{"id": "1", "title": "Room is never checked", "path": SERVICE, "start": 5, "end": 5},
+                              {"id": "2", "title": "The class is wrong", "path": SERVICE, "start": 1, "end": 1},
+                              {"id": "3", "title": "The oven guide is old", "path": "docs/guide.md", "start": 1, "end": 3}]}
+        given = judgement()
+        given["places"][0]["second"] = ["1", "2"]
+        with self.assertRaisesRegex(check.Refused, r"second reader's 3 'The oven guide is old' points at docs/guide.md, "
+                                                   r"lines 1 to 3, which holds no changed line\. Do not edit second.json"):
+            self.build(repo, given, second=found)
+        given["dropped"] = [{"from": "second", "id": "3", "why": "The guide is not part of this change."}]
+        html = self.render(self.build(repo, given, second=found), repo)
+        self.assertIn("finding 2, “The class is wrong”, points at %s, line 1, where nothing changed. "
+                      "Claude kept it in a point by its number." % SERVICE, html)
+        self.assertIn("finding 3, “The oven guide is old”, points at docs/guide.md, lines 1 to 3, where nothing changed. "
+                      "Claude did not make it a point; the reason is listed below.", html)
+        self.assertNotIn("finding 1,", html)
+
+    def test_a_skim_reason_under_a_key_the_report_does_not_take_is_refused_with_the_keys_it_takes(self):
+        # Intent (ten-change test): a refusal of skim_reasons says how to fix it.
+        repo = till_change(self)
+        with self.assertRaisesRegex(check.Refused, '"Dsk"\\. A key is the name of a part, the path of a changed file'):
+            self.build(repo, dict(judgement(), skim_reasons={"Desk": "Seen.", "Dsk": "Seen."}))
+        # The one line to skim is the oven note's; the point holds the rest.
+        self.assertEqual(lacking(self, lambda: self.build(repo, dict(judgement(), skim_reasons={}))),
+                         [('"Desk"', "why the rest of this part only needs skimming: 1 line to skim")])
 
     def test_rewriting_outside_lines_reopens_their_question(self):
         # Intent: an answer about lines no smaller merge request covered holds only for the text that was read.
@@ -591,14 +630,111 @@ class Judged(unittest.TestCase):
         write("judgement.json", judgement())
         with self.assertRaisesRegex(check.Refused, "first.json"):
             check.checked(work)
+        kept = ("first.json", "second.json", "judgement.json", "readings.json", "first.sealed.json", "second.sealed.json")
+        for name in kept[3:]:
+            write(name, {})
         write("first.json", {"places": []})
         write("second.json", {"findings": []})
         run()
         self.assertTrue(os.path.exists(os.path.join(work, "second.json")))
         repo.commit("more", {SERVICE: NEW.replace("ChargeFor(loaves);", "GiveBack(loaves);")})
         run()
-        for name in ("first.json", "second.json", "judgement.json"):
+        for name in kept:
             self.assertFalse(os.path.exists(os.path.join(work, name)), name)
+        self.assertEqual(len([n for n in os.listdir(work) if ".earlier-" in n]), len(kept))
+
+
+class ReadingOrder(unittest.TestCase):
+    """Intent (ten-change test): the first reader never opens the second reader's list before first.json is written,
+    and the page can show it."""
+
+    FINDING = {"findings": [{"id": "1", "title": "Room is never checked", "what": "An order needs no oven.",
+                             "path": SERVICE, "side": "new", "start": 5, "end": 5}]}
+    FIRST = {"places": [{"title": "Orders skip the oven", "ranges": [{"path": SERVICE, "start": 3, "end": 6}]}]}
+
+    def setUp(self):
+        self.repo = till_change(self)
+        self.work = tempfile.mkdtemp(prefix="report-order-")
+        self.addCleanup(shutil.rmtree, self.work)
+        subprocess.run([sys.executable, os.path.join(HERE, "..", "scripts", "facts.py"), "change", "--repo",
+                        self.repo.path, "--config", SHOP, "--out", self.work], check=True, capture_output=True)
+        given = judgement()
+        given["places"][0]["second"] = ["1"]
+        self.write("judgement.json", given)
+
+    def write(self, name, value):
+        with open(os.path.join(self.work, name), "w", encoding="utf-8") as f:
+            json.dump(value, f)
+
+    def readers(self, *args):
+        """readers.py's exit status and what it printed."""
+        done = subprocess.run([sys.executable, os.path.join(HERE, "..", "scripts", "readers.py")] + list(args) + [self.work],
+                              capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    def there(self, name):
+        return os.path.exists(os.path.join(self.work, name))
+
+    def banner(self):
+        model = check.checked(self.work)
+        page.remember(model, self.work)
+        return re.search(r'<div class="banner">(.*?)</div>', page.render(model), re.S).group(1)
+
+    def test_the_second_list_stays_sealed_until_the_first_is_handed_in(self):
+        self.write("second.json", self.FINDING)
+        self.assertEqual(self.readers("seal")[0], 0)
+        self.assertFalse(self.there("second.json"))
+        with open(os.path.join(self.work, "second.sealed.json"), encoding="utf-8") as f:
+            self.assertNotIn("Room is never checked", f.read())
+        status, said = self.readers("open")
+        self.assertNotEqual(status, 0)
+        self.assertIn("there is no first.json yet", said)
+        self.assertFalse(self.there("second.json"))
+        self.write("first.json", self.FIRST)
+        with self.assertRaisesRegex(check.Refused, "the second reader's list is still sealed"):
+            check.checked(self.work)
+        self.assertEqual(self.readers("open")[0], 0)
+        with open(os.path.join(self.work, "second.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f), self.FINDING)
+        self.assertIn("its list stayed sealed until Claude had handed in its own", self.banner())
+
+    def test_a_list_changed_after_the_hand_in_is_refused_until_it_is_put_back(self):
+        self.write("second.json", self.FINDING)
+        self.readers("seal")
+        self.write("first.json", self.FIRST)
+        self.readers("open")
+        self.write("first.json", {"places": self.FIRST["places"] + self.FIRST["places"]})
+        with self.assertRaisesRegex(check.Refused, "first.json has changed since it was handed in.*readers.py restore"):
+            check.checked(self.work)
+        self.assertEqual(self.readers("restore")[0], 0)
+        check.checked(self.work)
+        self.write("second.json", {"findings": []})
+        with self.assertRaisesRegex(check.Refused, "second.json has changed since it was opened.*readers.py restore"):
+            check.checked(self.work)
+        self.readers("restore")
+        check.checked(self.work)
+
+    def test_an_unsealed_second_list_is_opened_only_when_asked_and_the_page_says_so(self):
+        self.write("first.json", self.FIRST)
+        self.write("second.json", self.FINDING)
+        with self.assertRaisesRegex(check.Refused, "second.json was not opened by readers.py"):
+            check.checked(self.work)
+        status, said = self.readers("open")
+        self.assertNotEqual(status, 0)
+        self.assertIn("may still be writing it", said)
+        self.assertEqual(self.readers("open", "--unsealed")[0], 0)
+        self.assertIn("<b>it did not seal its list</b>", self.banner())
+
+    def test_a_range_where_nothing_changed_is_refused_while_its_list_can_still_be_fixed(self):
+        wrong = {"findings": [dict(self.FINDING["findings"][0], start=1, end=1)]}
+        self.write("second.json", wrong)
+        status, said = self.readers("seal")
+        self.assertNotEqual(status, 0)
+        self.assertIn("second.json finding 1, “Room is never checked”, points at %s, line 1, where nothing changed." % SERVICE,
+                      said)
+        self.assertIn("then run readers.py seal again", said)
+        self.assertTrue(self.there("second.json"))
+        self.assertFalse(self.there("second.sealed.json"))
 
 
 BROWSER = shutil.which("chromium") or shutil.which("chromium-browser") or shutil.which("google-chrome")
@@ -765,8 +901,8 @@ class RoundOne(unittest.TestCase):
                          [(WEB, "applyDiscount", [[2, 2]]), (WEB, "label", [[6, 6]])])
         self.assertIn("- %s:applyDiscount\n    changed lines: new 2-2" % WEB, facts.digest(found, shop()))
         given = plain(skim_reasons={"Desk": "Seen.", WEB: "Seen as one file."})
-        with self.assertRaisesRegex(check.Refused, "2 entries: %s:applyDiscount, %s:label$" % (WEB, WEB)):
-            self.build(repo, given)
+        self.assertEqual([k for k, _ in lacking(self, lambda: self.build(repo, given))],
+                         ['"%s:applyDiscount"' % WEB, '"%s:label"' % WEB])
         given["skim_reasons"].update({WEB + ":applyDiscount": "Takes two off instead of one.",
                                       WEB + ":label": "Trims the name shown."})
         self.build(repo, given)
@@ -775,8 +911,7 @@ class RoundOne(unittest.TestCase):
         repo = change(self, {WEB: WEB_BEFORE}, {WEB: WEB_AFTER})
         given = plain(skim_reasons={"Desk": "Seen.", WEB + ":applyDiscount": "Takes two off instead of one.",
                                               WEB + ":label": "Trims the name shown."})
-        with self.assertRaisesRegex(check.Refused, "lacks 1 entries: %s$" % WEB):
-            self.build(repo, given)
+        self.assertEqual([k for k, _ in lacking(self, lambda: self.build(repo, given))], ['"%s"' % WEB])
 
     def test_a_new_code_file_of_two_hundred_added_lines_needs_a_place(self):
         path = "Bakery.Core/Recipes.cs"

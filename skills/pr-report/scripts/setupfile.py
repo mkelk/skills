@@ -20,13 +20,15 @@ HOSTS = ("gitlab", "github", "git")
 ADD_ONS = ("csharp", "typescript", "dotnet")
 GENERAL = ("reach", "behaviour", "undo", "proof", "newness")
 LIMITS = {"small_logic_lines": 30, "behaviour_high_lines": 200, "history_days": 365, "history_max_files": 25}
+# Every reader gets every note before it reads, so the notes stay few and short.
+NOTES, NOTE_LENGTH = 12, 500
 FIX_WORDS = r"^fix|\bfix(es|ed)?\b|\bbug\b|broken|wrong"
 # name: (type, needed)
 FIELDS = {"format": (int, True), "name": (str, True), "host": (str, True), "web_url": (str, False),
           "add_ons": (list, True), "path_groups": (list, True), "sensitive": (list, True), "database": (str, False),
           "settings": (str, False), "user_types": (list, False), "programs": (dict, False), "checklist": (list, True),
           "pipeline_notes": (list, False), "fix_words": (str, False), "limits": (dict, False),
-          "translation_source": (str, False), "report_may_leave": (bool, False),
+          "translation_source": (str, False), "report_may_leave": (bool, False), "notes": (list, False),
           "confirmed": (bool, True),
           "samples": (list, False)}
 AREA_FIELDS = {"id": (str, True), "name": (str, True), "paths": (str, True), "content": (str, False),
@@ -114,6 +116,10 @@ def validate(data):
         pattern(data.get(key, ""), key)
     texts(data.get("user_types", []), "user_types")
     texts(data.get("samples", []), "samples")
+    notes = data.get("notes", [])
+    texts(notes, "notes")
+    if len(notes) > NOTES or not all(0 < len(n.strip()) <= NOTE_LENGTH for n in notes):
+        raise Unusable("notes takes at most %d texts, each with words and at most %d characters" % (NOTES, NOTE_LENGTH))
     texts(list(data.get("programs", {}).values()), "programs")
     seen = set()
     for item in data["checklist"]:
@@ -133,7 +139,7 @@ def validate(data):
     fields(limits, {k: (int, False) for k in LIMITS}, "limits")
     rules = dict({"web_url": "", "database": "", "settings": "", "user_types": [], "programs": {}, "pipeline_notes": [],
                   "fix_words": FIX_WORDS, "translation_source": "en", "report_may_leave": False,
-                  "samples": []}, **data)
+                  "notes": [], "samples": []}, **data)
     rules["web_url"] = rules["web_url"].rstrip("/")
     rules["limits"] = dict(LIMITS, **limits)
     rules["sensitive"] = [dict({"content": "", "measure": "lines", "high_from": 20, "lasting": False,
