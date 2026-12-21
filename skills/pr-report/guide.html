@@ -91,6 +91,7 @@ footer { border-top: 1px solid var(--line); margin-top: 48px; padding-top: 18px;
     <a href="#why">Why</a>
     <a href="#try">Try it</a>
     <a href="#demo">A real report</a>
+    <a href="#find">Find the lines</a>
     <a href="#how">How it works</a>
     <a href="#trust">Why trust it</a>
     <a href="#rollout">Roll it out</a>
@@ -182,8 +183,8 @@ cd Ghost</code></pre>
 <p>The change is real but not controversial, and it touches the code that decides what members pay. That makes it a good test of whether the report finds something worth a reviewer's time. It is <b>1,314 changed lines in 83 files</b>, of which 64 files are translations.</p>
 
 <figure>
-  <a href="example/ghost-34092-report.html"><img class="shot" src="guide/report-top.jpg" alt="First screen of the Ghost report. The verdict reads Not known yet, with 9 points to settle, and point 1 is open: a member who ends a trial by changing plan pays the first full period with their old discount." width="1100" height="900"></a>
-  <figcaption><b>The first screen.</b> The verdict starts as <i>Not known yet</i>. The nine numbered points are the ones only a person can settle. Each has Claude's finding, links to the exact lines, and answers to choose from.</figcaption>
+  <a href="example/ghost-34092-report.html"><img class="shot" src="guide/report-top.jpg" alt="First screen of the Ghost report. The verdict reads Not known yet, with 10 points to settle, and point 1 is open: a member who ends a trial by changing plan pays the first full period with their old discount." width="1100" height="900"></a>
+  <figcaption><b>The first screen.</b> The verdict starts as <i>Not known yet</i>. The ten numbered points are the ones to settle, and the first is the most likely to stop an approval. Each has Claude's finding, links to the exact lines, and answers to choose from.</figcaption>
 </figure>
 
 <h3>What the report found</h3>
@@ -200,12 +201,12 @@ cd Ghost</code></pre>
 <p>None of these says Ghost got something wrong. Each names a case and asks whoever owns it to decide, which is what a reviewer with the business context does best.</p>
 
 <figure>
-  <img class="shot" src="guide/report-answered.jpg" alt="The same report after example answers, seven accepted and two left open. The verdict reads Not known yet, 2 points still open, and says nothing has stopped the approval so far." width="1100" height="900">
-  <figcaption><b>After answers.</b> Here seven points are accepted and two are left open. The verdict stays <i>Not known yet</i> until every point is answered. When all are accepted it reads <i>You can approve</i>; one answer that says "must fix" turns it to <i>Do not approve yet</i>. These example answers are invented, to show the page moving.</figcaption>
+  <img class="shot" src="guide/report-answered.jpg" alt="The same report after example answers, seven accepted and three left open. The verdict reads Not known yet, 2 points still open, and says nothing has stopped the approval so far." width="1100" height="900">
+  <figcaption><b>After answers.</b> Here seven points are accepted and three are left open. The verdict stays <i>Not known yet</i> until every point is answered. When all are accepted it reads <i>You can approve</i>; one answer that says "must fix" turns it to <i>Do not approve yet</i>. These example answers are invented, to show the page moving.</figcaption>
 </figure>
 
 <figure>
-  <img class="shot" src="guide/report-map.jpg" alt="Map of the change in six parts: Portal, Members API, Stripe calls, Stripe notices, Translations and Tests, with point numbers on the parts, arrows between them and a bar of 170 close, 963 skim and 181 unread lines." width="1100" height="640">
+  <img class="shot" src="guide/report-map.jpg" alt="Map of the change in six parts: Portal, Members API, Stripe calls, Stripe notices, Translations and Tests, with point numbers on the parts, arrows between them and a bar of 170 lines in points, 963 to skim and 181 that can probably be approved unread." width="1100" height="640">
   <figcaption><b>The map.</b> Boxes are parts of the change, blue numbers are the points, and arrows are one part calling another. Under it, every part says why its skimmed lines need no more than a skim.</figcaption>
 </figure>
 
@@ -220,12 +221,32 @@ cd Ghost</code></pre>
 <details>
 <summary>How sure are the demo's findings?</summary>
 <ul>
-  <li>Two readers went through the change independently, without seeing each other's list, and the page says which points both raised.</li>
+  <li>The method sends the change to two readers who do not see each other's list, and the page says which points both raised. The example report shows one reader's list.</li>
   <li>For the Stripe points we read Stripe's page on held subscription changes. No code was run and nothing was tried against Stripe.</li>
   <li>The report is made from code history alone. It did not see the pull request's discussion, the pipeline or the screens running.</li>
   <li>The report quotes short pieces of Ghost's code. Ghost is MIT licensed; its notice is in <a href="example/GHOST-LICENSE.txt"><code>example/GHOST-LICENSE.txt</code></a>.</li>
 </ul>
 </details>
+</section>
+
+<section id="find">
+<h2>Find the lines you need</h2>
+<p>A long change is easier to read a group at a time. Under the bar, each group is a button. Click one and the page shows only the parts, boxes and lists that have lines in that group, with a line that says what is showing. Click it again, or <i>Show every line</i>, to see everything.</p>
+
+<figure>
+  <img class="shot" src="guide/report-groups.jpg" alt="The part table in the Ghost report before anything is picked: a map of six parts, a bar and three group buttons with their counts, and a table of each part's lines in points, to skim and unread." width="1100" height="900">
+  <figcaption><b>Groups and counts.</b> Each count in the table is a button. Clicking one shows only those lines in that part, and the file counts under a part do the same.</figcaption>
+</figure>
+
+<figure>
+  <img class="shot" src="guide/report-skim.jpg" alt="The Ghost report with the skim group chosen: the line says 963 lines to skim, the parts show only their skim counts, and the lines to skim in the first part are open." width="1100" height="900">
+  <figcaption><b>Skim, side by side.</b> The lines to skim appear as code beside their old and new versions, with two lines of context and the other changed lines dimmed. A part shows at most 200 rows for each group and names the files that hold the rest.</figcaption>
+</figure>
+
+<figure>
+  <img class="shot" src="guide/report-point.jpg" alt="Point 1 of the Ghost report open after a click on its number in the table: its question, its options and the code it covers, shown side by side under Show the lines." width="1100" height="900">
+  <figcaption><b>From a count to its point.</b> A part lists its points as buttons. One click opens the point with its code, and a question Claude settled links down to its answer.</figcaption>
+</figure>
 </section>
 
 <section id="how">
@@ -249,6 +270,7 @@ cd Ghost</code></pre>
   </svg></div>
   <figcaption>Steps 1, 3 and 4 are scripts. Step 2 is the agent; step 5 is you.</figcaption>
 </figure>
+<p>Claude writes every sentence for someone who has not read the change: plain words, whole sentences that start with who does what, and each claim exactly as strong as the evidence. The rules are in <a href="references/writing.md"><code>references/writing.md</code></a>, and the page follows them too.</p>
 <p>The agent only does the part that needs judgement: following a user through the changed code and writing each point. Everything else is a script, so a bad reading is refused instead of shown. The skill's <a href="SKILL.md"><code>SKILL.md</code></a> has the exact steps, and <a href="references/reading.md"><code>references/reading.md</code></a> has the two readings.</p>
 </section>
 
@@ -263,6 +285,7 @@ cd Ghost</code></pre>
 <tr><td>"Fine to approve unread" is wrong for my code</td><td>It is never said until a person has confirmed the setup on sample changes. Files no rule places are listed and never counted as unread.</td></tr>
 <tr><td>A pull request loosens the rules that judge it</td><td>The team's setup file is read as it was <em>before</em> the change, so a pull request is judged by the rules it started with, not the ones it brings. A change to the setup file is always a point of its own.</td></tr>
 <tr><td>It leaks code</td><td>It reads git history only and sends nothing. The page contains code excerpts, so the setup says whether a report may leave the computer; by default it may not.</td></tr>
+<tr><td>The report is hard to follow</td><td>Claude writes for a reader who has not read the change: explain a thing before naming it, and keep a denial or a "could not find out" where it belongs.</td></tr>
 <tr><td>It asks me to trust a black box</td><td>The report starts by saying what Claude did not see: it ran no tests, and it did not read the discussion, approvals or pipeline results.</td></tr>
 </tbody></table>
 </section>
@@ -282,6 +305,7 @@ cd Ghost</code></pre>
 
 <details>
 <summary>What a setup file looks like</summary>
+<p>The setup lives at <code>.config/pr-report/config.json</code> in the repository. A private copy kept on one computer is used only while the repository has none of its own.</p>
 <p>It is data only: no code and no personal names. The Ghost example, <a href="example/ghost.config.json"><code>example/ghost.config.json</code></a>, names three sensitive areas for a membership business. Most companies swap them for their own:</p>
 <pre><code>"sensitive": [
   { "id": "money",  "name": "payments and paid subscriptions", "measure": "lines",  "high_from": 30, ... },
