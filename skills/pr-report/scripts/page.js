@@ -96,13 +96,33 @@ document.addEventListener('mouseover',function(ev){explain(near(ev))});
 document.addEventListener('focusin',function(ev){explain(near(ev))});
 document.addEventListener('focusout',untip);
 addEventListener('scroll',untip,true);
-function jump(el){untip();show(+el.getAttribute('data-jump'));document.getElementById('points').scrollIntoView({block:'start'})}
+function opened(box){all('details',box).forEach(function(d){d.open=true})}
+function jump(el){untip();show(+el.getAttribute('data-jump'));if(el.hasAttribute('data-open'))opened(points[current]);
+ document.getElementById('points').scrollIntoView({block:'start'})}
+// The part table shows one group of lines at a time, or all of them.
+var parts=document.getElementById('parts'),showing=document.getElementById('showing');
+function only(g){
+ if(g)parts.dataset.show=g;else delete parts.dataset.show;
+ all('.pile',parts).forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.filter===g))});
+ var pile=g&&parts.querySelector('.pile[data-filter='+g+']');
+ showing.querySelector('span').textContent=pile?pile.dataset.showing:showing.dataset.hint;
+ showing.querySelector('button').hidden=!g}
+function go(b){untip();var g=b.dataset.filter,to=b.dataset.to;
+ if(b.classList.contains('pile')&&b.getAttribute('aria-pressed')==='true')g='';
+ only(g);var t=to&&document.getElementById(to);if(!t)return;
+ // A part's own count opens its lines too; a file's opens the fold that holds them.
+ var box=document.getElementById(to+'-'+g);if(box)opened(box);
+ for(var d=t;d;d=d.parentElement)if(d.tagName==='DETAILS')d.open=true;
+ t.scrollIntoView({block:'start'})}
 document.addEventListener('keydown',function(ev){
  if(ev.key==='Escape')untip();
  var g=ev.target.closest&&ev.target.closest('g[data-jump]');if(g&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();jump(g)}
 });
 document.addEventListener('click',function(ev){
  var j=ev.target.closest('[data-jump]');if(j){jump(j);return}
+ var f=ev.target.closest('[data-filter]');if(f){go(f);return}
+ // A settled answer lies further down; the link goes there itself, and its lines open on the way.
+ var link=ev.target.closest('a[data-open]');if(link){var to=document.getElementById(link.getAttribute('href').slice(1));if(to)opened(to);return}
  // Picking the ticked answer again takes it back.
  if(ev.target.dataset.effect){var a=ev.target,p=a.closest('.pt'),s=entry(p);var off=s&&s.choice===a.dataset.record;write(p,{choice:off?null:a.dataset.record,effect:off?null:a.dataset.effect});return}
  var b=ev.target.closest('button');if(!b)return;

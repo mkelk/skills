@@ -406,6 +406,35 @@ class Judged(unittest.TestCase):
         given["skim_reasons"] = {"Desk": "Seen."}
         self.assertRegex(self.render(self.build(repo, given), repo), r"This shows \d+ of the 61 changed lines")
 
+    def test_a_part_shows_its_lines_to_skim_with_the_lines_around_them(self):
+        # Intent: the person can go from a part straight to the code it says to skim, and sees only those lines
+        # marked (asked for with filtering the part table on lines in points, to skim or unread).
+        path = RECIPE
+        repo = change(self, {path: OVEN}, {path: OVEN.replace("preheat();", "warm();").replace("vent();", "open();")})
+        given = plain(places=judgement()["places"])
+        given["places"][0].update(ranges=[{"path": path, "start": 3, "end": 3}], proof=[{"path": path, "line": 3}])
+        (part,) = self.build(repo, given)["parts"]
+        (block,) = part["code"]["skim"]["blocks"]
+        changed = [(r["old_text"], r["new_text"], r["other"]) for r in block["rows"] if r["kind"] == "change"]
+        # The line in the point is shown only as context, since it lies two lines above.
+        self.assertEqual(changed, [("        preheat();", "        warm();", True), ("        vent();", "        open();", False)])
+        self.assertEqual(part["code"]["skim"]["left"], [])
+
+    def test_code_shown_side_by_side_ends_at_the_last_line_of_the_file(self):
+        # Defect: an empty row numbered past the end of the file closed the code beside a line added at the end.
+        repo = change(self, {RECIPE: "rye\n"}, {RECIPE: "rye\nspelt\n"})
+        (part,) = self.build(repo, plain())["parts"]
+        (block,) = part["code"]["unread"]["blocks"]
+        self.assertEqual([(r["kind"], r["old"], r["new"], r["old_text"], r["new_text"]) for r in block["rows"]],
+                         [("same", 1, 1, "rye", "rye"), ("change", None, 2, None, "spelt")])
+
+    def test_the_page_says_when_it_leaves_out_lines_to_skim(self):
+        # Intent: the person is never led to believe they saw all of a part's lines to skim.
+        repo = change(self, {RECIPE: "rye\n"}, {RECIPE: "".join("step %d\n" % i for i in range(300))})
+        html = self.render(self.build(repo, plain()), repo)
+        # 300 added lines and 1 removed are all to skim; each shown row holds one of them, up to the room a part has.
+        self.assertIn("This shows %d of the 301 lines to skim here" % check.CODE_ROOM, html)
+
     def test_two_places_in_one_function_keep_their_numbers(self):
         # Intent: a place keeps its number and its answers while its code is unchanged.
         path = RECIPE
@@ -567,7 +596,7 @@ BROWSER = shutil.which("chromium") or shutil.which("chromium-browser") or shutil
 
 
 @unittest.skipUnless(BROWSER, "no Chromium-family browser to run the page in")
-class Answers(unittest.TestCase):
+class InBrowser(unittest.TestCase):
     def setUp(self):
         self.repo = till_change(self)
         self.work = tempfile.mkdtemp(prefix="report-page-")
@@ -601,6 +630,8 @@ class Answers(unittest.TestCase):
                              check=True, capture_output=True, text=True, timeout=60).stdout
         return re.search(r'<pre id="seen">(.*?)</pre>', dom).group(1).split("|")
 
+
+class Answers(InBrowser):
     def test_the_answers_decide_and_are_kept_until_the_code_changes(self):
         # Intent: the person's answers give not known yet, approve or do not approve, and they are remembered
         # on a later version of the change until the code behind them changes.
@@ -791,6 +822,42 @@ class Answers(unittest.TestCase):
         again = self.reopen(held, all_green + self.KEEP, plain())
         self.assertEqual(again[0], "Not known yet")
         self.assertEqual(self.reopen(again[1], "word()", plain()), ["Not known yet"])
+
+
+def two_parts():
+    """The till change cut in two parts: the desk, whose lines are all in the point, and the oven notes, to skim."""
+    given = judgement()
+    given["parts"] = [{"name": "Desk", "what": "Ordering", "column": 0, "match": ["Bakery"]},
+                      {"name": "Notes", "what": "Oven notes", "column": 1, "match": ["docs"]}]
+    given["skim_reasons"] = {"Desk": "Words only.", "Notes": "A note.", SERVICE: "Seen in the point."}
+    return given
+
+
+# Drives the part table: g clicks a group, and parts() writes down the parts the table shows.
+TABLE = ("function g(k){document.querySelector('.pile[data-filter='+k+']').click()}"
+         "function parts(){seen.push([].filter.call(document.querySelectorAll('#parts tr.top'),function(r){"
+         "return r.offsetParent!==null}).map(function(r){return r.querySelector('th').firstChild.textContent}).join(','))}")
+
+
+class PartTable(InBrowser):
+    # Intent of each: the captain asked to filter the part table on the lines in points, to skim or that can
+    # probably be approved unread, and to get easily from the table to those pieces of code.
+    def test_a_group_shows_only_the_parts_with_its_lines_until_it_is_clicked_again(self):
+        seen = self.open(TABLE + "parts();g('skim');parts();g('close');parts();g('close');parts()", two_parts())
+        self.assertEqual(seen, ["Desk,Notes", "Notes", "Desk", "Desk,Notes"])
+
+    def test_a_count_opens_the_parts_lines_to_skim_side_by_side(self):
+        seen = self.open("document.querySelector('#part1 td[data-g=skim] button.cnt').click();"
+                         "var d=document.getElementById('part1-skimcode');seen.push(d.open&&d.offsetParent!==null);"
+                         "seen.push(d.querySelector('.dr.change:not(.other) code.w').textContent)", two_parts())
+        self.assertEqual(seen, ["true", "Bake\u2067 at six."])
+
+    def test_a_point_in_the_table_opens_with_its_code(self):
+        seen = self.open(TABLE + "document.querySelector('[data-go=\"1\"]').click();g('close');"
+                         "var b=document.querySelector('#part0 .for.close button.jump');seen.push(b.offsetParent!==null);b.click();"
+                         "seen.push(!points[0].hidden);seen.push([].every.call(points[0].querySelectorAll('details'),"
+                         "function(d){return d.open}))", two_parts())
+        self.assertEqual(seen, ["true", "true", "true"])
 
 
 if __name__ == "__main__":
