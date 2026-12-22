@@ -588,9 +588,11 @@ def parts_section(m, parts, asked, position, settled):
         "".join("<th>%s</th>" % hint(label, GROUP_TIPS[k]) for k, _, _, label in GROUPS),
         "".join(part_rows(m, i, p, asked, position, settled) for i, p in enumerate(m["parts"]))))
     if m["unasked"]:
-        out.append('<div data-has="skim"><h3>%s code with no question (%d)</h3><p class="sub">Every other changed server function or class '
-                   'in those files has lines in a point or in a question Claude settled. For the ones below, Claude says why '
-                   'a skim is enough. Claude ran no tests.</p><table class="r why">%s</table></div>' % (e(listed(ids).capitalize()), len(m["unasked"]), "".join(
+        sensitive_only = all(set(m["files"][x["path"]]["areas"]) & set(ids) for x in m["unasked"])
+        label = listed(ids).capitalize() + " code" if sensitive_only else "Changed functions"
+        out.append('<div data-has="skim"><h3>%s with no question (%d)</h3><p class="sub">Every other changed server or web page function or class '
+                   'listed by the language add-ons has lines in a point or in a question Claude settled. For the ones below, Claude says why '
+                   'a skim is enough. Claude ran no tests.</p><table class="r why">%s</table></div>' % (e(label), len(m["unasked"]), "".join(
                        '<tr><th>%s<small>%s · %s%s</small></th><td>%s</td></tr>'
                        % (a(x["url"], "Outside any function" if x["name"] == "(top of file)" else x["name"]),
                           file_link(x["path"], m["files"]), plural(x["lines"], "line"), ", all removed" if x["removed"] else "",
@@ -692,6 +694,25 @@ def body(m):
                   % e("; ".join(m["gates"]))
                   if m["gates"] and m["small"]["ok"] else "") + "".join('<p class="warn">%s</p>' % e(w["text"]) for w in m["warnings"]))
     out.append('<div class="work"><section id="points">%s</section>' % "".join(point_html(numbers[x["id"]], x) for x in asked))
+    if not m["bug_review_ran"]:
+        out.append('<section><h2>Likely bugs</h2><p class="warn">The separate bug review was not completed.</p></section>')
+    else:
+        rows = []
+        for finding in m["bug_findings"]:
+            level = {1: "Minor", 2: "Moderate", 3: "Serious"}[finding["seriousness"]]
+            label = "%s:%d–%d%s" % (finding["path"], finding["start"], finding["end"],
+                                       " before" if finding["side"] == "old" else "")
+            state = "The disproof reader could not confirm or refute it." if finding["verdict"] == "not_confirmed" else "The disproof reader could not refute it."
+            rows.append('<li><h3>%s</h3><p>%s</p><p>%s · %s · %s</p><p>%s %s</p></li>' %
+                        (e(finding["function"]), t(finding["what"]), e(level), a(finding["url"], label),
+                         e(state), e(finding["reason"]), ""))
+        out.append('<section><h2>Likely bugs</h2><p class="sub">A separate reader looked for bugs, then another tried to disprove each finding. These findings do not change the verdict.</p>%s</section>' %
+                   ('<ul class="settled">%s</ul>' % "".join(rows) if rows else '<p>The review found no likely bugs that survived disproof.</p>'))
+    if m["bug_unread"]:
+        out.append('<section><h3>Files not opened for the bug review</h3><p>The file-reading record does not show these changed files. The bug review may be incomplete.</p><ul>%s</ul></section>' %
+                   "".join('<li><code>%s</code></li>' % e(path) for path in m["bug_unread"]))
+    else:
+        out.append('<p>The file-reading record includes every changed file. This record cannot prove the reader understood each file.</p>')
     out.append(gitlab_section(m["gitlab"], c["head"]))
     out.append('<section id="earlier" hidden><h2>Answers from an earlier report whose point is gone</h2><p class="sub">Each one '
                'stays open until you say it is dealt with.</p><ul class="settled"></ul></section>')
@@ -703,7 +724,8 @@ def body(m):
     if settled:
         rows = []
         for p in settled:
-            detail = "".join(code_view(b, m["files"]) for b in p["code"]) + cut_note(p)
+            detail = "".join(code_view(b, m["files"]) for b in p["code"]) + cut_note(p) + '<p class="links">%s</p>' % " · ".join(
+                a(x["url"], x["label"]) for x in p["links"])
             rows.append('<li class="st" id="p%d" data-fp="%s" data-title="%s"><h3>%s</h3><p class="meta">%s</p><p>%s</p>'
                         '<p class="claude"><b>Claude\'s answer:</b> %s %s</p>%s'
                         '<p class="state" aria-live="polite"></p><label class="doubt">'

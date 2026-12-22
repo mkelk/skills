@@ -10,7 +10,7 @@ can still trust that it got the attention it needed.
 
 The report sorts every changed line into three groups: read closely, skim, and can probably be approved unread. It
 asks a few questions with the answer already drafted and proven, and a fixed rule turns the answers into a verdict. Beside the verdict it shows about how many minutes the close reading takes (25 read-closely lines and 200 words of the points a minute); it is a time, not a risk score.
-It reads git history only and writes nothing to the code host.
+A separate bug review lists likely bugs after another reader tries to disprove them, and names changed files its reading record did not open. It reads git history only and writes nothing to the code host.
 
 **In pictures, with a real example: [the guide](https://mkelk.github.io/skills/skills/pr-report/guide.html)**: why it helps when
 reviewing is the bottleneck, how to try it with `npx skills add mkelk/skills --skill pr-report`, and a finished
@@ -18,14 +18,14 @@ report on a real Ghost change. It is one file that opens in any browser.
 
 ## Three layers
 
-- **The skill**: measuring, two independent readings, a third that tries to prove each probable fault wrong, a check that refuses anything that does not hold, and the page.
+- **The skill**: measuring, two independent guide readings, a third that checks their probable faults, a separate bug
+  review and disproof pass, and the checked report page.
   The second reader seals its list (`scripts/readers.py seal`), and only handing in the first list opens it
   (`readers.py open`), so the page can say that the first list was written without seeing the second.
 - **Add-ons**: GitLab and GitHub for finding and linking a change; .NET and TypeScript for naming functions. Any other
   language still works, without function names. With .NET, a new migration's generated model and the model snapshot
   can be approved unread when they described the same database in the commit that made the migration. Changed
-  functions and classes in a sensitive area are listed for web page code as well as server code; each needs a point or
-  its own reason to skim. A new code file of 200 or more added lines needs at least one point, and the report says
+  functions in any area are listed for web page code as well as server code; each needs a point or its own reason to skim. Places name function ranges. Comment-only and punctuation-only lines, C# attributes and plain C# properties are cleared. A new code file of 200 or more added lines needs at least one point, and the report says
   when one sensitive area takes in more than half of the change's code, because a word in its pattern may be the
   product's or company's name.
 - **One setup file per repository**, data only, committed as `.config/pr-report/config.json` so that the whole team
@@ -52,7 +52,7 @@ Python 3.9 or newer and git.
 
 ## Example
 
-`example/` holds a finished report on a Ghost pull request and the setup file it was made with (Ghost's license
+`example/` holds an earlier-version report on a Ghost pull request; it does not show the separate bug review. It also holds the setup file it was made with (Ghost's license
 notice is beside them). Keep the guide true to this README when either changes.
 
 ## What to know
@@ -95,3 +95,7 @@ pr-report is clearly inspired by [Infinitary](https://github.com/infinitary-labs
     python3 -m unittest discover -s skills/pr-report/tests
 
 The tests that open the page need a Chromium browser and are skipped without one.
+
+## Changes
+
+See [CHANGELOG.md](CHANGELOG.md) for the version history.

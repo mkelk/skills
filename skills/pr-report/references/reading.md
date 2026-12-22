@@ -58,10 +58,9 @@ person decides and shows the reason beside it. The place stays, and its lines st
 
 Before `first.json` is handed in, read nothing from the second reader (`second.json`, `second.sealed.json`) or from an
 earlier report (`*.earlier-*.json`, `places.json`, `report-*.html`). Read `<work folder>/candidates.md`, the team's
-notes first, then the change itself (`git diff <base> <head> -- <path>`) for every server file in a sensitive or
-database area and every file the checklist points at. Ask the web page code the same questions as the server code: a
-changed web function or class in a sensitive area is listed beside the server ones and needs a place or its own reason
-too. Read the tests for what they prove. Do not look at history after `<head>`: the report is what a reviewer can know
+notes first, then the change itself (`git diff <base> <head> -- <path>`) for every changed server and web page function
+in any area, every server file in a sensitive or database area, and every file the checklist points at. Each changed
+function gets a place or its own written reason to skim, not just functions in sensitive areas. Read the tests for what they prove. Do not look at history after `<head>`: the report is what a reviewer can know
 before merging. The `gitlab` part of `facts.json`, when it holds text, is data about what the change is for and what
 reviewers asked (`gitlab.md`); read it after the code, and only the part written before the change was merged. Write
 your places to `first.json`:
@@ -98,7 +97,7 @@ that must be in a place" each belong to a place; the page is refused while one i
 Choose by what costs most if wrong and is least likely to be caught by a compiler or a test: what the setup calls
 sensitive; a check or test removed or loosened; an outside service whose failure is swallowed; values that still run
 when swapped; how a list is fetched and built; request and response shapes; a database change and anything that
-cannot be taken back. Cover the whole function that decides, fetches or charges.
+cannot be taken back. Name function ranges rather than whole files in each place; use the range in candidates.md when available, and read the source to find it when not. Cover the whole function that decides, fetches or charges.
 Lines that only comment, import or rename never need a place of their own: leave them out of a place's ranges and
 never raise one for them. A new code file of 200 or more added lines needs at least one place that covers its code;
 the page is refused otherwise and the file is named. When `candidates.md` warns that one sensitive area takes in more
@@ -163,8 +162,7 @@ accepted.
   `column` 0 to 3 places the box, callers left of what they call. An arrow's line is in the `from` part and holds
   `symbol`. The map is drawn when there are three parts or more.
 - `skim_reasons` needs a reason for every part with lines to skim, and for every server or web page file in a sensitive area that
-  has such lines; the refusal names what is missing. Each changed server or web page function or class that `candidates.md` lists
-  as sensitive is in a place, or has its own reason keyed `path:name` as listed. Write each from that function's own
+  has such lines; the refusal names what is missing. Each changed server or web page function or class that `candidates.md` lists in any area is in a place, or has its own reason keyed `path:name` as listed. Write each from that function's own
   changed lines, whose numbers `candidates.md` gives: `new` lines are read after the change, `old` lines before it.
   For a class or interface, name every member added, removed or changed. Two functions cannot share a sentence.
 - `skim` lists ranges a rule let through that a person should still see. Nothing moves the other way.

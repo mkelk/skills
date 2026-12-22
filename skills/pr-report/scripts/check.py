@@ -9,13 +9,12 @@ usage: check.py <work folder with facts.json and judgement.json>
 import difflib, hashlib, json, os, re, sys
 from common import git, blob, expand, ranges, bucket
 from facts import measure, changed_files
-import hosts, keys, setupfile
+import hosts, keys, setupfile, bug_review
 
 LEVELS = ["low", "medium", "high"]
 GENERAL = {"reach": "Reach", "behaviour": "Behaviour", "undo": "Undo", "proof": "Proof", "newness": "Newness"}
 RULE_NAMES = {
-    "spacing": ("Spacing", "Each line is blank, or only its spacing changed in a kind of file where spacing does not change "
-                           "what the code does"),
+    "spacing": ("Mechanical lines", "Each line is spacing, a comment, punctuation, a C# attribute, or a plain C# property declaration"),
     "generated": ("Generated database files", "The migration model and the snapshot agree"),
     "translations": ("Translations", "A script compared the keys, placeholders, scripts and links"),
     "assets": ("Icons", "A script searched each icon for scripts and outside links"),
@@ -319,7 +318,7 @@ def third_verdicts(third, places):
     return got
 
 
-def build(facts, judgement, repo, rules, first=None, second=None, third=None):
+def build(facts, judgement, repo, rules, first=None, second=None, third=None, bug=None, disproof=None, bug_reads=None):
     files = {f["path"]: f for f in facts["files"]}
     change = facts["change"]
     host, DIRECTIONS = hosts.host(rules), directions(rules)
@@ -336,7 +335,9 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None):
         links.append({"url": url, "sha": sha, "path": path, "start": start, "end": end})
         real.cited[url] = hashlib.sha256("\n".join(body[start - 1:end]).encode()).hexdigest()[:16]
         side = "old" if sha == change["base"] and sha != change["head"] else "new"
-        look = [safe_line(files[path] if path in files else {"path": path, "old_path": path, "key_lines": {"old": [], "new": []}},
+        unknown_file = None if path in files else {"path": path, "old_path": path, "key_lines": {
+            side: ranges(hit["line"] for hit in keys.scan(path, dict(enumerate(body, 1))))}}
+        look = [safe_line(files[path] if path in files else unknown_file,
                       side, start + k, line, 110) for k, line in enumerate(body[start - 1:min(end, start + 7)])]
         peek[url] = "%s, line %d\n%s%s" % (path.rsplit("/", 1)[-1], start, "\n".join(look), "\n..." if end > start + 7 else "")
         return url
@@ -503,6 +504,18 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None):
         lead = max(p["paths"], key=lambda q: sum(x[0] == q for x in mine))
         p["key"] = [lead, function_name(files[lead], mine)]
         p["mine"] = mine
+        for piece in facts["pieces"]:
+            extent = piece.get("function_range")
+            lines = {(piece["path"], side, n) for side in ("new", "old") for n in expand(piece[side])}
+            if not extent or not mine & lines:
+                continue
+            side = piece["range_side"]
+            f = files[piece["path"]]
+            sha, path = (change["base"], f["old_path"]) if side == "old" else (change["head"], f["path"])
+            p["links"].append({"label": "%s (%s, lines %d to %d%s)" %
+                               (piece["name"], path.rsplit("/", 1)[-1], extent[0], extent[1],
+                                " before the change" if side == "old" else ""),
+                               "url": real(sha, path, extent[0], extent[1], "function range")})
 
     # What each reader raised on its own, told from the lines, not from what anyone says afterwards.
     firsts = reader_list(first, "places", "first", files)
@@ -801,13 +814,61 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None):
         url = host.link(change["base"] if gone else change["head"], f["old_path"] if gone else f["path"])
         diff = host.diff_url(change["number"], f["path"]) if change["number"] else None
         shown_files[f["path"]] = dict(per_file.get(f["path"], {"close": 0, "skim": 0, "unread": 0}), url=url, diff=diff,
-                                      gone=gone, added=f["added_n"], removed=f["removed_n"])
+                                      gone=gone, added=f["added_n"], removed=f["removed_n"], areas=f["areas"])
     outside_model = {"fingerprint": fingerprint(repo, change, files, direct),
                      "exact": fingerprint(repo, change, files, direct, exact=True),
                      "merges": outside["merges"], "lines": outside["lines"], "last_day": outside["last_day"],
                      "date": outside["date"], "files": sorted(((p, len(expand(rs))) for p, rs in outside["files"].items()),
                                                             key=lambda x: -x[1])}
+    # A missing or unreadable file stays visible even when the bug reader found nothing.
+    if bug_reads is not None and not isinstance(bug_reads, dict):
+        raise Refused("bug-reads.json must be an object")
+    reads = bug_reads or {}
+    unread_bug = sorted(f["path"] for f in facts["files"]
+                        if reads.get(f["path"]) != change["base" if f["status"] == "D" else "head"])
+    findings = []
+    if bug is not None:
+        shape(bug, ("findings",), "bug review", ("findings",))
+        if not isinstance(bug["findings"], list):
+            raise Refused("bug review findings must be a list")
+        if not isinstance(disproof, dict) or not isinstance(disproof.get("checks"), list):
+            raise Refused("the independent bug disproof pass is missing")
+        checks = {}
+        for item in disproof["checks"]:
+            shape(item, ("id", "stamp", "verdict", "reason"), "bug disproof", ("id", "stamp", "verdict", "reason"))
+            if item["id"] in checks or item["verdict"] not in ("confirmed", "not_confirmed", "wrong"):
+                raise Refused("bug disproof has duplicate ids or an invalid verdict")
+            text(item["reason"], "bug disproof reason", 400)
+            checks[item["id"]] = item
+        seen = set()
+        for item in bug["findings"]:
+            shape(item, ("id", "path", "side", "start", "end", "function", "what_goes_wrong", "seriousness"),
+                  "bug finding", ("id", "path", "start", "end", "function", "what_goes_wrong", "seriousness"))
+            ident = text(item["id"], "bug finding id", 40)
+            if ident in seen or ident not in checks:
+                raise Refused("each bug finding needs one independent disproof")
+            seen.add(ident)
+            verdict = checks[ident]
+            if verdict["stamp"] != bug_review.stamp(item):
+                raise Refused("bug finding %s changed after disproof" % ident)
+            if type(item["seriousness"]) is not int or item["seriousness"] not in (1, 2, 3):
+                raise Refused("bug seriousness must be 1, 2 or 3")
+            side = item.get("side", "new")
+            if side not in ("new", "old") or type(item["start"]) is not int or type(item["end"]) is not int:
+                raise Refused("bug finding needs a valid side and line range")
+            path = text(item["path"], "bug finding path", 500)
+            actual = files[path]["old_path"] if side == "old" and path in files else path
+            url = real(change["base"] if side == "old" else change["head"], actual, item["start"], item["end"], "bug finding")
+            row = {"id": ident, "path": path, "side": side, "start": item["start"], "end": item["end"], "url": url,
+                   "function": text(item["function"], "bug finding function", 160),
+                   "what": text(item["what_goes_wrong"], "bug finding", 600), "seriousness": item["seriousness"],
+                   "verdict": verdict["verdict"], "reason": verdict["reason"]}
+            if verdict["verdict"] != "wrong":
+                findings.append(row)
+        if seen != set(checks):
+            raise Refused("bug disproof names a finding that is not in the review")
     return {
+        "bug_review_ran": bug is not None, "bug_findings": findings, "bug_unread": unread_bug,
         "change": change, "totals": {"lines": total, "files": len(files)}, "counts": counts, "whole": whole,
         "untested": facts["radar"]["proof"]["level"] == "high",
         "small": small, "title": text(judgement["title"], "title", 160),
@@ -861,7 +922,10 @@ def checked(work):
     try:
         # Kept from when facts.py ran: the key is not needed, and not wanted, to make the page.
         facts["gitlab"] = stored.get("gitlab")
-        model = build(facts, judgement, stored["repo"], rules, first, second, third)
+        bug = read("bug-review.json") if os.path.exists(os.path.join(work, "bug-review.json")) else None
+        disproof = read("bug-disproof.json") if os.path.exists(os.path.join(work, "bug-disproof.json")) else None
+        bug_reads = read("bug-reads.json") if os.path.exists(os.path.join(work, "bug-reads.json")) else None
+        model = build(facts, judgement, stored["repo"], rules, first, second, third, bug, disproof, bug_reads)
     except (KeyError, TypeError, AttributeError, ValueError, IndexError, re.error) as e:
         raise Refused("judgement.json has the wrong shape near %s" % e)
     model["second_sealed"] = sealed

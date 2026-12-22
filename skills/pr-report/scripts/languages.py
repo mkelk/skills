@@ -3,6 +3,8 @@ and the page says so."""
 import re
 
 METHOD = re.compile(r"^\s*(?:\[[^\]]*\]\s*)*(?!new\s+(?!(?:public|private|protected|internal|static|async|override|virtual|abstract)\b))(?:(?:public|private|protected|internal|static|async|override|virtual|sealed|abstract|new|partial|extern)\s+)+[\w<>\[\],.?() ]*?\b(\w+)\s*(?:<[^>]*>)?\(")
+JS_METHOD = re.compile(r"^\s*(?:(?:async|static|get|set)\s+)*(\w+)\s*\([^;]*\)\s*(?::\s*[\w<>\[\]|?. ,]+)?\s*\{")
+JS_FIELD_ARROW = re.compile(r"^\s*(?:(?:public|private|protected|static|readonly)\s+)*(\w+)\s*=\s*(?:async\s+)?\([^)]*\)\s*=>")
 FUNCTION = re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+(\w+)")
 ARROW = re.compile(r"^\s*(?:export\s+)?(?:const|let)\s+(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\([^)]*\)|\w+)?\s*(?::[^=]+)?=>")
 OPENING = re.compile(r"^(?:export\s+)?(?:const|let)\s+(\w+)\s*(?::\s*React\.\w+[^=]*)?=\s*\($")
@@ -23,9 +25,9 @@ SCRIPT_NOT_CODE = not_code(r"[{}();,\[\]]*", r"//.*", r"/?\*.*", r"import\b.*", 
 LANGUAGES = {
     "csharp": ((".cs", ".cshtml", ".razor"), (METHOD, TYPE), CSHARP_NOT_CODE),
     "typescript": ((".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".html", ".vue", ".svelte"),
-                   (METHOD, FUNCTION, ARROW, OPENING, TYPE), SCRIPT_NOT_CODE),
+                   (METHOD, JS_METHOD, JS_FIELD_ARROW, FUNCTION, ARROW, OPENING, TYPE), SCRIPT_NOT_CODE),
 }
-ORDER = (METHOD, FUNCTION, ARROW, OPENING, TYPE)
+ORDER = (METHOD, JS_METHOD, JS_FIELD_ARROW, FUNCTION, ARROW, OPENING, TYPE)
 
 
 class Languages:
