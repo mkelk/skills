@@ -199,7 +199,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default=".")
     parser.add_argument("--config")
-    parser.add_argument("--plain", action="store_true", help="Render a read-only page without Lavish")
     args = parser.parse_args()
     try:
         repo, source, raw, effective, pending, problem = discover(args.repo, args.config)
@@ -210,7 +209,6 @@ def main():
     path = Path(folder) / "setup.html"
     path.write_text(page, encoding="utf-8")
     print("Read-only setup page: %s" % path)
-    print("Lavish dialogue is unavailable in this read-only view.")
 
 
 if __name__ == "__main__":

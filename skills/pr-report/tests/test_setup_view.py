@@ -46,8 +46,9 @@ class Page(HTMLParser):
 
 def run_view(test, repo, *args):
     before = subprocess.run(["git", "-C", repo.path, "status", "--porcelain"], text=True, capture_output=True, check=True).stdout
-    result = subprocess.run([sys.executable, str(SCRIPT), "--repo", repo.path, "--plain", *args],
+    result = subprocess.run([sys.executable, str(SCRIPT), "--repo", repo.path, *args],
                             text=True, capture_output=True, check=True)
+    test.assertEqual(len(result.stdout.splitlines()), 1)
     path = Path(result.stdout.splitlines()[0].split(": ", 1)[1])
     test.addCleanup(lambda: path.parent.rmdir() if path.parent.exists() else None)
     test.addCleanup(lambda: path.unlink(missing_ok=True))
@@ -58,6 +59,15 @@ def run_view(test, repo, *args):
 
 
 class SetupView(unittest.TestCase):
+    def test_removed_plain_flag_is_not_accepted(self):
+        # Intent: the setup view is always read-only and has no separate plain option.
+        repo = Repo(self)
+        repo.commit("Initial files", {"README.md": "Ghost setup example\n"})
+        result = subprocess.run([sys.executable, str(SCRIPT), "--repo", repo.path, "--plain"],
+                                text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unrecognized arguments: --plain", result.stderr)
+
     def test_ghost_active_setup_and_pending_copy_are_distinct(self):
         # Intent: the page explains active rules and labels an uncommitted setup separately.
         repo = Repo(self)

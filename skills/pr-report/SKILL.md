@@ -24,8 +24,8 @@ Read that page before your own reading.
 
 - `/pr-report <number, branch or commit>`: the steps below.
 - `/pr-report setup`: the setup talk in `references/setup.md`.
-- `/pr-report setup view --plain`: show a read-only local page explaining the active setup. Run
-  `python3 <skill>/scripts/setup_view.py --repo <copy> --plain` and give the person the printed page path.
+- `/pr-report setup view`: show a read-only local page explaining the active setup. Run
+  `python3 <skill>/scripts/setup_view.py --repo <copy>` and give the person the printed page path.
   Use the current repository when no `--repo` is given. This page does not offer a conversation or change the setup.
 - `--config <path>`: use that setup file instead of the repository's own.
 
