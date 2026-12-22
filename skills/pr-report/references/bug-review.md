@@ -38,8 +38,9 @@ finding wrong by reading the named code and relevant callers, checks and tests. 
 base for removed code; never read the working tree or later history, and do not run the code. Write `bug-disproof.json`, one check per id, copying its stamp. Use `confirmed` when no refutation was
 found, `not_confirmed` when the available code cannot settle it, and `wrong` when the code disproves it. Give the
 reason and lines behind it in plain language. An unsupported or unverified claim must not be called confirmed.
-Every stated effect and the seriousness are part of the claim: `confirmed` requires the code at head to show each one;
-otherwise use `not_confirmed` and name the unsupported part in the reason.
+Every stated effect and the seriousness are part of the claim: `confirmed` requires the code at head to show each one.
+Open the body of each function that must produce an effect; a call to an empty or unread function shows nothing.
+Otherwise use `not_confirmed` and name the unsupported part in the reason.
 When the disproof file is written, reply only that it is written.
 
 ```json
