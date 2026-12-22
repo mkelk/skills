@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read changed files for the bug review and prepare its independent disproof pass."""
-import hashlib, json, os, sys
+import hashlib, json, os, sys, tempfile
+from contextlib import contextmanager
 from common import blob
 import keys
 
@@ -14,6 +15,48 @@ def save(work, name, data):
     with open(os.path.join(work, name), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
         f.write("\n")
+
+
+@contextmanager
+def read_lock(work):
+    with open(os.path.join(work, "bug-reads.lock"), "a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            if not lock.read(1):
+                lock.write(b"0")
+                lock.flush()
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def record_read(work, path, sha):
+    with read_lock(work):
+        try:
+            reads = load(work, "bug-reads.json")
+        except FileNotFoundError:
+            reads = {}
+        reads[path] = sha
+        fd, name = tempfile.mkstemp(prefix=".bug-reads-", dir=work, text=True)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(reads, f, indent=2, ensure_ascii=False)
+                f.write("\n")
+            os.replace(name, os.path.join(work, "bug-reads.json"))
+        finally:
+            if os.path.exists(name):
+                os.unlink(name)
 
 
 def stamp(finding):
@@ -39,13 +82,8 @@ def read_file(work, path, before=False):
         print("%d: %s" % (number, line))
     sys.stdout.flush()
     # A broken output pipe must not count as a file the reviewer received.
-    try:
-        reads = load(work, "bug-reads.json")
-    except FileNotFoundError:
-        reads = {}
     if not before or f["status"] == "D":
-        reads[path] = sha
-        save(work, "bug-reads.json", reads)
+        record_read(work, path, sha)
 
 
 def prepare(work):
@@ -53,7 +91,9 @@ def prepare(work):
     findings = review["findings"]
     if not isinstance(findings, list):
         raise ValueError("findings must be a list")
-    save(work, "bug-disproof-input.json", {"findings": [dict(f, stamp=stamp(f)) for f in findings]})
+    change = load(work, "facts.json")["change"]
+    save(work, "bug-disproof-input.json", {"base": change["base"], "head": change["head"],
+                                            "findings": [dict(f, stamp=stamp(f)) for f in findings]})
     print("Prepared %d findings for an independent disproof pass." % len(findings))
 
 

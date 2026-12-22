@@ -12,8 +12,9 @@ Do not run the changed code.
    again in full; the record shows an open, not comprehension. A binary or unavailable file cannot be opened this way;
    leave it unrecorded. When code was removed or changed, also run `bug_review.py read-before <work folder> <path>`
    to inspect its complete old function. Read each changed function in full, including functions outside sensitive areas. Read callers,
-   callees and types where needed to understand what happens. The list may not name functions in an unsupported language:
-   still inspect those files. Do not look beyond the change's head in history.
+   callees and types where needed to understand what happens. Read all supporting code with `git show <head>:<path>`
+   or `git show <base>:<path>`, and the change with `git diff <base> <head>`; use head for current code and base
+   for removed code. Never read the working tree, which may be newer. The list may not name functions in an unsupported language: still inspect those files.
 2. Look for wrong access, money, identity, login, data, a failed task, wrong display, crashes or navigation, including
    unchanged code that the change breaks. Leave out style, naming and missing features unless they cause a real fault.
    Do not report tests. Do not guess, and do not pad the list.
@@ -28,12 +29,16 @@ Do not run the changed code.
   "function": "Submit", "what_goes_wrong": "A full oven still accepts the order.", "seriousness": 2}]}
 ```
 
-Run `python3 <skill>/scripts/bug_review.py prepare <work folder>`. It writes `bug-disproof-input.json`, with a stamp
+When the bug review file is written, reply only that it is written.
+
+Run `python3 <skill>/scripts/bug_review.py prepare <work folder>`. It writes `bug-disproof-input.json`, with the base and head commits and a stamp
 for each finding. A second fresh agent gets only that file, the repository path and this paragraph: try to prove every
-finding wrong by reading the named code and relevant callers, checks and tests, without running the code or looking at
-later history. Write `bug-disproof.json`, one check per id, copying its stamp. Use `confirmed` when no refutation was
+finding wrong by reading the named code and relevant callers, checks and tests. Use only `git show <head>:<path>`,
+`git show <base>:<path>` and `git diff <base> <head>` with the commits in the input. Use head for current code and
+base for removed code; never read the working tree or later history, and do not run the code. Write `bug-disproof.json`, one check per id, copying its stamp. Use `confirmed` when no refutation was
 found, `not_confirmed` when the available code cannot settle it, and `wrong` when the code disproves it. Give the
 reason and lines behind it in plain language. An unsupported or unverified claim must not be called confirmed.
+When the disproof file is written, reply only that it is written.
 
 ```json
 {"checks": [{"id": "F01", "stamp": "copy the stamp", "verdict": "wrong",

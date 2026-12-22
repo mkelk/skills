@@ -56,7 +56,8 @@ person decides and shows the reason beside it. The place stays, and its lines st
 
 ## Your reading
 
-Before `first.json` is handed in, read nothing from the second reader (`second.json`, `second.sealed.json`) or from an
+Before `first.json` is handed in, read nothing from the second reader (`second.json`, `second.sealed.json`),
+the bug review (`bug-review.json`, `bug-reads.json`, `bug-disproof-input.json`, `bug-disproof.json`) or an
 earlier report (`*.earlier-*.json`, `places.json`, `report-*.html`). Read `<work folder>/candidates.md`, the team's
 notes first, then the change itself (`git diff <base> <head> -- <path>`) for every changed server and web page function
 in any area, every server file in a sensitive or database area, and every file the checklist points at. Each changed

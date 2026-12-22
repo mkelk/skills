@@ -343,16 +343,18 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
         return url
     real.cited = {}
 
-    every, spaced = set(), set()
+    every, spaced, cleared = set(), set(), set()
     for f in facts["files"]:
         for side, key, sp in (("new", "added", "spacing_new"), ("old", "removed", "spacing_old")):
             every |= {(f["path"], side, n) for n in expand(f[key])}
             spaced |= {(f["path"], side, n) for n in expand(f[sp])}
+            spaced |= {(f["path"], side, n) for n in expand(f["mechanical_" + side])}
+            cleared |= {(f["path"], side, n) for n in expand(f["declaration_" + side])}
 
     group = {}
     for line in every:
         f = files[line[0]]
-        group[line] = "spacing" if line in spaced else f["bucket"] if f["proven"] else "skim"
+        group[line] = "spacing" if line in spaced or line in cleared else f["bucket"] if f["proven"] else "skim"
 
     floor = set()
     for f in facts["files"]:
@@ -383,7 +385,7 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
             raise Refused("%s needs at least one range of lines" % where)
         mine = set()
         for r in p["ranges"]:
-            got = lines_in(files, r, where) - spaced
+            got = lines_in(files, r, where) - (spaced - floor)
             if not got:
                 raise Refused("%s: %s %s-%s holds no changed line" % (where, r["path"], r["start"], r["end"]))
             mine |= got

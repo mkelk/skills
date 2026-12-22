@@ -237,7 +237,7 @@ def spacing(hs, path):
 
 
 def mechanical(path, lines):
-    """Line numbers that contain only comments, punctuation, attributes or plain C# properties."""
+    """Return cosmetic lines separately from C# attributes and plain properties."""
     cs = path.lower().endswith(".cs")
     result, block = set(), False
     attributes = set()
@@ -292,9 +292,7 @@ def mechanical(path, lines):
                 result.add(number)
         elif value.startswith("//") or re.fullmatch(r"[^\w\s]+", value):
             result.add(number)
-        elif cs and prop.fullmatch(value):
-            result.add(number)
-    return result
+    return result - attributes - properties, attributes | properties
 
 
 def attributed(lang, lines, at):
@@ -358,7 +356,7 @@ def declaration_range(lines, at):
     """Return the declaration's source range when its braced body can be identified."""
     if at < 0:
         return None
-    depth, opened, block = 0, False, False
+    depth, parentheses, opened, block = 0, 0, False, False
     for i in range(at, len(lines)):
         line, j, quote = lines[i], 0, None
         while j < len(line):
@@ -380,13 +378,17 @@ def declaration_range(lines, at):
                 continue
             elif c in ("\"", "'", "`"):
                 quote = c
-            elif c == "{":
+            elif c == "(":
+                parentheses += 1
+            elif c == ")":
+                parentheses = max(0, parentheses - 1)
+            elif c == "{" and parentheses == 0:
                 depth, opened = depth + 1, True
-            elif c == "}" and opened:
+            elif c == "}" and opened and parentheses == 0:
                 depth -= 1
                 if depth == 0:
                     return [at + 1, i + 1]
-            elif c == ";" and not opened:
+            elif c == ";" and not opened and parentheses == 0:
                 return [at + 1, i + 1]
             j += 1
     return None
@@ -708,14 +710,21 @@ def collect(repo, target, rules, ends=None):
         if len(old) != f["removed_n"] or len(new) != f["added_n"]:
             raise SystemExit("The diff of %s does not add up with git's own count." % f["path"])
         old_sp, new_sp = spacing(hs, f["path"]) if f["bucket"] in SPACING else (set(), set())
+        old_mech, new_mech, old_decl, new_decl = set(), set(), set(), set()
         if f["bucket"] in ("backend", "frontend") and not f["binary"]:
-            old_sp |= set(old) & mechanical(f["old_path"], blob(repo, base, f["old_path"]) or [])
-            new_sp |= set(new) & mechanical(f["path"], blob(repo, head, f["path"]) or [])
+            old_mech, old_decl = mechanical(f["old_path"], blob(repo, base, f["old_path"]) or [])
+            new_mech, new_decl = mechanical(f["path"], blob(repo, head, f["path"]) or [])
+            old_mech, old_decl = old_mech & set(old), old_decl & set(old)
+            new_mech, new_decl = new_mech & set(new), new_decl & set(new)
             # Secret and invisible-character warnings always take precedence over clearing.
-            new_sp -= {n for n, line in new.items() if HIDDEN.search(line)}
-            new_sp -= {h["line"] for h in keys.scan(f["path"], new)}
+            protected = {n for n, line in new.items() if HIDDEN.search(line)} | {h["line"] for h in keys.scan(f["path"], new)}
+            new_sp -= protected
+            new_mech -= protected
+            new_decl -= protected
         f["added"], f["removed"] = ranges(new), ranges(old)
         f["spacing_new"], f["spacing_old"] = ranges(new_sp), ranges(old_sp)
+        f["mechanical_new"], f["mechanical_old"] = ranges(new_mech), ranges(old_mech)
+        f["declaration_new"], f["declaration_old"] = ranges(new_decl), ranges(old_decl)
         # Where removed lines sit in the new file, so a range of new lines can take them along.
         f["hunks"] = [[a, b, c, d] for a, b, c, d, _, _ in hs]
         f["areas"] = areas_of(rules, f, list(old.values()) + list(new.values()))
@@ -787,13 +796,7 @@ def collect(repo, target, rules, ends=None):
                     found[function_of(lang, text, n)].append(n)
                 f["functions"] = {k: ranges(v) for k, v in found.items()}
         if f["bucket"] in ("backend", "frontend") and lang.names(f["path"]):
-            after_text = blob(repo, head, f["path"]) or []
-            before_text = blob(repo, base, f["old_path"]) or []
-            # Attributes are cleared as lines but still identify the function whose declaration changed.
-            attr_new = {n: t for n, t in new.items() if n in new_sp and attributed(lang, after_text, n - 1) is not None}
-            attr_old = {n: t for n, t in old.items() if n in old_sp and attributed(lang, before_text, n - 1) is not None}
-            found_pieces = changed_pieces(repo, lang, base, head, f, {**real_new, **attr_new},
-                                          {**gone_old, **attr_old})
+            found_pieces = changed_pieces(repo, lang, base, head, f, real_new, gone_old)
             if not set(f["areas"]) & sensitive_ids:
                 def is_function(piece):
                     if piece["name"] == "(top of file)":
