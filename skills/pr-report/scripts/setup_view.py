@@ -8,7 +8,6 @@ import tempfile
 from pathlib import Path
 
 import setupfile
-from common import rev
 
 
 SECTIONS = (
@@ -33,61 +32,53 @@ LABELS = {"name": "Repository name", "host": "Code host", "web_url": "Repository
 OPTIONAL = {"web_url", "database", "settings", "user_types", "programs", "notes", "pipeline_notes", "samples"}
 
 
+def source_label(source):
+    if not source or source["text"] is None:
+        return None
+    kind = source["kind"]
+    if kind == "override":
+        return "Explicit override: " + source["path"]
+    if kind == "team":
+        return "Team setup: %s at %s (%s)" % (source["path"], source["ref"], source["commit"])
+    label = "Private fallback: " + source["pointer"]
+    if kind == "tracked-private":
+        return label + " points to %s at %s (%s)" % (source["path"], source["ref"], source["commit"])
+    if os.path.realpath(source["pointer"]) != os.path.realpath(source["path"]):
+        label += " points to " + source["path"]
+    return label
+
+
 def discover(repo, explicit=None):
-    """Use the same precedence as first_look, retaining the exact ref and original data."""
     repo = setupfile.top(repo)
-    source = None
-    tracked = None
-    if explicit:
-        path = os.path.abspath(explicit)
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-        source = "Explicit override: " + path
-    else:
-        text = None
-        for ref in setupfile.MAIN_REFS:
-            commit = rev(repo, ref)
-            if commit:
-                text = setupfile.at(repo, commit, setupfile.SHARED)
-                if text is not None:
-                    source = "Team setup: %s at %s (%s)" % (setupfile.SHARED, ref, commit)
-                    break
-        if text is None:
-            mine = setupfile.private(repo)
-            if mine:
-                pointer = os.path.join(setupfile.common_dir(repo), setupfile.PRIVATE)
-                if mine[0] == "file":
-                    with open(mine[1], encoding="utf-8") as f:
-                        text = f.read()
-                    source = "Private fallback: %s" % pointer
-                    if os.path.realpath(pointer) != os.path.realpath(mine[1]):
-                        source += " points to " + mine[1]
-                else:
-                    tracked = mine[1]
-                    for ref in setupfile.MAIN_REFS:
-                        commit = rev(repo, ref)
-                        if commit:
-                            text = setupfile.at(repo, commit, mine[1])
-                            if text is not None:
-                                source = "Private fallback: %s points to %s at %s (%s)" % (pointer, mine[1], ref, commit)
-                                break
+    source = setupfile.first_source(repo, explicit)
+    label = source_label(source)
+    text = source["text"] if source else None
     pending = []
     if not explicit:
+        tracked = source["path"] if source and source["kind"] == "tracked-private" else None
         for relative in dict.fromkeys((setupfile.SHARED, tracked)):
             if relative is None:
                 continue
             path = os.path.join(repo, relative)
-            if not os.path.exists(path):
+            if not os.path.lexists(path):
                 continue
-            with open(path, encoding="utf-8") as f:
+            real = os.path.realpath(path)
+            if not setupfile.inside(real, repo) or setupfile.inside(real, setupfile.common_dir(repo)):
+                pending.append((relative, None))
+                continue
+            with open(path, encoding="utf-8-sig", newline="") as f:
                 working = f.read()
-            active = (relative == tracked or (relative == setupfile.SHARED and source and source.startswith("Team setup:")))
-            if not active or working != text:
+            active = source and source["kind"] in ("team", "tracked-private") and relative == source["path"]
+            same = text is not None and working.replace("\r\n", "\n") == text.replace("\r\n", "\n")
+            if not active or not same:
                 pending.append((relative, working))
     if text is None:
-        return repo, None, None, None, pending
-    effective = setupfile.parse(text, source)
-    return repo, source, json.loads(text), effective, pending
+        return repo, None, None, None, pending, None
+    try:
+        effective = setupfile.parse(text, source["origin"])
+        return repo, label, json.loads(text), effective, pending, None
+    except (setupfile.Unusable, ValueError) as e:
+        return repo, label, None, None, pending, str(e)
 
 
 def esc(value):
@@ -115,6 +106,12 @@ def summary(key, value):
         return "Confirmed on sample changes." if value else "Not confirmed: a whole change is never called fine unread."
     if key == "report_may_leave":
         return "Reports may be shared." if value else "Reports must stay on the computer."
+    if key in ("database", "settings", "fix_words"):
+        if not value:
+            return "Not set."
+        return {"database": "Matching files count as database changes.",
+                "settings": "Matching files count as settings changes.",
+                "fix_words": "Matching commit titles count as corrections."}[key]
     if value == "":
         return "Not set."
     return str(value)
@@ -152,6 +149,8 @@ def render(repo, source=None, raw=None, effective=None, pending=None, problem=No
     body = ['<header><p class="eyebrow">Pull request report · setup</p><h1>%s</h1>' % esc(title),
             '<p>Read-only local view. This page cannot change your setup or start a conversation.</p>',
             '<p><strong>Selected checkout:</strong> %s</p>' % esc(repo)]
+    if source:
+        body.append('<p><strong>Active source:</strong> %s</p>' % esc(source))
     if problem:
         body.append('<div class="notice"><strong>Setup cannot be used.</strong> %s</div>' % esc(problem))
     elif effective is None:
@@ -160,13 +159,16 @@ def render(repo, source=None, raw=None, effective=None, pending=None, problem=No
                         'Use --config to inspect it, or commit it through your usual review process.</div>')
         else:
             body.append('<div class="notice"><strong>No active setup.</strong> Run /pr-report setup to start the setup talk.</div>')
-    else:
-        body.append('<p><strong>Active source:</strong> %s</p>' % esc(source))
     body.append('<p>A specific change uses its setup from before the change, unless you give an explicit override.</p></header>')
     for path, working in pending or []:
+        if working is None:
+            body.append('<aside class="notice"><strong>Working-copy setup: %s</strong> '
+                        'The target is outside the checkout or inside its git directory, so it was not read.</aside>' % esc(path))
+            continue
         try:
             setupfile.parse(working, "working copy")
-            state = "The working copy differs from the active setup; it is not shown as the active rules."
+            state = ("The working copy differs from the active setup; it is not shown as the active rules."
+                     if source else "The working-copy setup is not active yet.")
         except setupfile.Unusable as e:
             state = "The working copy is not usable: %s" % e
         body.append('<aside class="notice"><strong>Working-copy setup: %s</strong> %s '
@@ -200,8 +202,8 @@ def main():
     parser.add_argument("--plain", action="store_true", help="Render a read-only page without Lavish")
     args = parser.parse_args()
     try:
-        repo, source, raw, effective, pending = discover(args.repo, args.config)
-        page = render(repo, source, raw, effective, pending)
+        repo, source, raw, effective, pending, problem = discover(args.repo, args.config)
+        page = render(repo, source, raw, effective, pending, problem)
     except (setupfile.Unusable, OSError, ValueError) as e:
         page = render(os.path.abspath(args.repo), problem=str(e))
     folder = tempfile.mkdtemp(prefix="pr-report-setup-")
