@@ -236,6 +236,65 @@ def spacing(hs, path):
     return old_same, new_same
 
 
+def mechanical(path, lines):
+    """Return cosmetic lines separately from C# attributes and plain properties."""
+    cs = path.lower().endswith(".cs")
+    result, block = set(), False
+    attributes = set()
+    if cs:
+        i = 0
+        while i < len(lines):
+            if not re.match(r"^\s*\[(?:assembly:|module:)?\s*[A-Za-z_]\w*", lines[i]):
+                i += 1
+                continue
+            start, depth = i, 0
+            while i < len(lines):
+                depth += lines[i].count("[") - lines[i].count("]")
+                if depth <= 0:
+                    break
+                i += 1
+            if i < len(lines) and depth == 0 and lines[i].rstrip().endswith("]"):
+                following = next((line.strip() for line in lines[i + 1:] if line.strip()), "")
+                if (re.match(r"\[(?:assembly|module):", lines[start].lstrip()) or
+                    re.match(r"(?:\[|(?:public|private|protected|internal|static|sealed|abstract|partial|class|struct|interface|enum|record)\b|(?:[\w<>\[\],.?]+\s+)+\w+\s*\()", following)):
+                    attributes.update(range(start + 1, i + 2))
+            i += 1
+    prop = re.compile(r"^(?:(?:public|private|protected|internal|static|virtual|override|sealed|abstract|new|required)\s+)+[\w.<>,?\[\]]+\s+\w+\s*\{\s*(?:(?:get|set|init)\s*;\s*|(?:private|protected|internal)\s+(?:set|init)\s*;\s*)+\}\s*$")
+    properties = set()
+    if cs:
+        for start, line in enumerate(lines):
+            if not re.match(r"^\s*(?:public|private|protected|internal|static|virtual|override|sealed|abstract|new|required)\b", line):
+                continue
+            for end in range(start, min(start + 10, len(lines))):
+                joined = " ".join(part.strip() for part in lines[start:end + 1])
+                if prop.fullmatch(joined):
+                    properties.update(range(start + 1, end + 2))
+                    break
+                if "}" in lines[end] or ";" in lines[end] and "{" not in joined:
+                    break
+    for number, line in enumerate(lines, 1):
+        value = line.strip()
+        if number in attributes or number in properties:
+            result.add(number)
+        elif block:
+            if "*/" in value:
+                before, after = value.split("*/", 1)
+                block = False
+                if after.strip():
+                    continue
+            result.add(number)
+        elif value.startswith("/*"):
+            if "*/" in value[2:]:
+                if not value.split("*/", 1)[1].strip():
+                    result.add(number)
+            else:
+                block = True
+                result.add(number)
+        elif value.startswith("//") or re.fullmatch(r"[^\w\s]+", value):
+            result.add(number)
+    return result - attributes - properties, attributes | properties
+
+
 def attributed(lang, lines, at):
     """An attribute belongs to what follows it: the declaration line under the attribute that holds `at`, or None."""
     for start in range(at, max(-1, at - 10), -1):
@@ -293,6 +352,48 @@ def same_declarations(lang, old, new):
     return found
 
 
+def declaration_range(lines, at):
+    """Return the declaration's source range when its braced body can be identified."""
+    if at < 0:
+        return None
+    depth, parentheses, opened, block = 0, 0, False, False
+    for i in range(at, len(lines)):
+        line, j, quote = lines[i], 0, None
+        while j < len(line):
+            c = line[j]
+            if block:
+                if line[j:j+2] == "*/":
+                    block, j = False, j + 2
+                    continue
+            elif quote:
+                if c == "\\":
+                    j += 2
+                    continue
+                if c == quote:
+                    quote = None
+            elif line[j:j+2] == "//":
+                break
+            elif line[j:j+2] == "/*":
+                block, j = True, j + 2
+                continue
+            elif c in ("\"", "'", "`"):
+                quote = c
+            elif c == "(":
+                parentheses += 1
+            elif c == ")":
+                parentheses = max(0, parentheses - 1)
+            elif c == "{" and parentheses == 0:
+                depth, opened = depth + 1, True
+            elif c == "}" and opened and parentheses == 0:
+                depth -= 1
+                if depth == 0:
+                    return [at + 1, i + 1]
+            elif c == ";" and not opened and parentheses == 0:
+                return [at + 1, i + 1]
+            j += 1
+    return None
+
+
 def changed_pieces(repo, lang, base, head, f, new, gone):
     """The functions and classes of a file whose code changed, a removed one included; imports and comments are not code."""
     after = blob(repo, head, f["path"]) or []
@@ -313,7 +414,9 @@ def changed_pieces(repo, lang, base, head, f, new, gone):
         name = x["name"]
         if names[name] > 1:
             name = "%s (line %d%s)" % (name, i + 1, " before" if side == "old" else "")
-        out.append({"path": f["path"], "name": name, "new": ranges(x["new"]), "old": ranges(x["old"])})
+        source = after if side == "new" else before
+        out.append({"path": f["path"], "name": name, "new": ranges(x["new"]), "old": ranges(x["old"]),
+                    "range_side": side, "function_range": declaration_range(source, i)})
     return out
 
 
@@ -607,8 +710,21 @@ def collect(repo, target, rules, ends=None):
         if len(old) != f["removed_n"] or len(new) != f["added_n"]:
             raise SystemExit("The diff of %s does not add up with git's own count." % f["path"])
         old_sp, new_sp = spacing(hs, f["path"]) if f["bucket"] in SPACING else (set(), set())
+        old_mech, new_mech, old_decl, new_decl = set(), set(), set(), set()
+        if f["bucket"] in ("backend", "frontend") and not f["binary"]:
+            old_mech, old_decl = mechanical(f["old_path"], blob(repo, base, f["old_path"]) or [])
+            new_mech, new_decl = mechanical(f["path"], blob(repo, head, f["path"]) or [])
+            old_mech, old_decl = old_mech & set(old), old_decl & set(old)
+            new_mech, new_decl = new_mech & set(new), new_decl & set(new)
+            # Secret and invisible-character warnings always take precedence over clearing.
+            protected = {n for n, line in new.items() if HIDDEN.search(line)} | {h["line"] for h in keys.scan(f["path"], new)}
+            new_sp -= protected
+            new_mech -= protected
+            new_decl -= protected
         f["added"], f["removed"] = ranges(new), ranges(old)
         f["spacing_new"], f["spacing_old"] = ranges(new_sp), ranges(old_sp)
+        f["mechanical_new"], f["mechanical_old"] = ranges(new_mech), ranges(old_mech)
+        f["declaration_new"], f["declaration_old"] = ranges(new_decl), ranges(old_decl)
         # Where removed lines sit in the new file, so a range of new lines can take them along.
         f["hunks"] = [[a, b, c, d] for a, b, c, d, _, _ in hs]
         f["areas"] = areas_of(rules, f, list(old.values()) + list(new.values()))
@@ -679,8 +795,19 @@ def collect(repo, target, rules, ends=None):
                 for n in real_new:
                     found[function_of(lang, text, n)].append(n)
                 f["functions"] = {k: ranges(v) for k, v in found.items()}
-        if f["bucket"] in ("backend", "frontend") and set(f["areas"]) & sensitive_ids and lang.names(f["path"]):
-            pieces += changed_pieces(repo, lang, base, head, f, real_new, gone_old)
+        if f["bucket"] in ("backend", "frontend") and lang.names(f["path"]):
+            found_pieces = changed_pieces(repo, lang, base, head, f, real_new, gone_old)
+            if not set(f["areas"]) & sensitive_ids:
+                def is_function(piece):
+                    if piece["name"] == "(top of file)":
+                        return False
+                    side = piece["range_side"]
+                    source = blob(repo, head if side == "new" else base,
+                                  f["path"] if side == "new" else f["old_path"]) or []
+                    extent = piece["function_range"]
+                    return not extent or not languages.TYPE.match(source[extent[0] - 1])
+                found_pieces = [piece for piece in found_pieces if is_function(piece)]
+            pieces += found_pieces
 
     # Which whole files a rule proves, and what each rule found.
     net = "dotnet" in rules["add_ons"]
@@ -939,12 +1066,15 @@ def digest(facts, rules):
     out += ["- every changed line of %s" % p for p in floor]
     out += ["- %s:%d (side old)" % (r["path"], r["line"]) for r in facts["removed_conditions"]
             if r["bucket"] == "backend" and r["areas"]]
-    out.append("\n## Server and web page code about %s (each needs a place, or its own reason in `skim_reasons`)"
-               % (listed(ids) if ids else "a sensitive area"))
+    out.append("\n## Changed server and web page functions in every area (each needs a place, or its own reason in `skim_reasons`)")
     # The numbers go on their own line, so that the line above stays the key exactly.
     out += ["- %s:%s\n    changed lines: %s" % (p["path"], p["name"], "; ".join(
         "%s %s" % (side, ", ".join("%d-%d" % tuple(r) for r in p[side])) for side in ("new", "old") if p[side]))
         for p in facts["pieces"]] or ["- none"]
+    out.append("\n## Function ranges (read the source when a range is not determined)")
+    out += ["- %s:%s: %s" % (p["path"], p["name"],
+                              ("%s %d-%d" % (p["range_side"], *p["function_range"]))
+                              if p["function_range"] else "not determined") for p in facts["pieces"]] or ["- none"]
     out.append("\n## Sensitive areas that take in most of the change's code")
     out += ["- %s" % w["text"] for w in facts["warnings"]] or ["- none"]
     out.append("\n## Docs that still use a name the change removed or renamed")
@@ -1001,7 +1131,8 @@ def set_aside(out, facts):
     if was == (facts["change"]["base"], facts["change"]["head"]):
         return
     for name in ("first.json", "second.json", "judgement.json", "third.json", "third-input.json", "readings.json",
-                 "first.sealed.json", "second.sealed.json"):
+                 "first.sealed.json", "second.sealed.json", "bug-review.json", "bug-reads.json",
+                 "bug-disproof.json", "bug-disproof-input.json"):
         path = os.path.join(out, name)
         if os.path.exists(path):
             os.replace(path, "%s.earlier-%s.json" % (path[:-5], was[1][:10] if was else "unknown"))
