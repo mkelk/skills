@@ -164,6 +164,7 @@ cd Ghost</code></pre>
     <p><b>Option B, your own code.</b> In your repository, ask for the setup talk. It looks first and asks only what the code cannot show.</p>
 <pre><code>/pr-report setup</code></pre>
     <p>The talk saves the setup in your repository as <code>.config/pr-report/config.json</code> and offers to commit it, so everyone on the team gets the same reports.</p>
+    <p>To see the rules later, ask for <code>/pr-report setup view</code>. The local, read-only page groups the active rules into six sections and labels their source and defaults. It shows a different working-copy setup separately and cannot change the file. Add <code>--repo &lt;path&gt;</code> to choose a checkout or <code>--config &lt;path&gt;</code> to inspect an override.</p>
     <p>Then take a pull request that has already merged, so you know the outcome:</p>
 <pre><code>/pr-report 128</code></pre>
     <p>A number is found by GitHub's or GitLab's merge messages. A branch or commit works too, and <code>--base</code> and <code>--head</code> take two commits when history cannot tell where a change began.</p>

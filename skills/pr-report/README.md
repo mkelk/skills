@@ -6,6 +6,7 @@ can still trust that it got the attention it needed.
     /pr-report 128
     /pr-report my-branch
     /pr-report setup
+    /pr-report setup view
 
 The report sorts every changed line into three groups: read closely, skim, and can probably be approved unread. It
 asks a few questions with the answer already drafted and proven, and a fixed rule turns the answers into a verdict. Beside the verdict it shows about how many minutes the close reading takes (25 read-closely lines and 200 words of the points a minute); it is a time, not a risk score.
@@ -33,6 +34,14 @@ report on a real Ghost change. It is one file that opens in any browser.
   instead, and a private one kept on one computer is used only where the repository has none. Its `notes`, up to
   twelve short texts on what a reader of the repository should know, reach both readers before they read; they change
   no rule.
+
+## See the setup
+
+Ask for `/pr-report setup view` to open a read-only local explanation of the active setup. It groups the
+rules into six sections, identifies the source and defaults, and shows a different working-copy setup separately.
+Use `--repo <path>` for another checkout or `--config <path>` for an explicit setup. The page makes no changes and
+does not offer a conversation. A report on a specific change still uses the rules from before that change unless
+an override is supplied.
 
 ## Install
 

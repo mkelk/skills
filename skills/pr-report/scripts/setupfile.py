@@ -159,12 +159,16 @@ def parse(text, origin):
     return rules
 
 
-def read(path, origin):
+def read_text(path, origin):
     try:
         with open(path, encoding="utf-8") as f:
-            return parse(f.read(), origin)
+            return f.read()
     except OSError as e:
         raise Unusable("%s cannot be read: %s" % (origin, e.strerror))
+
+
+def read(path, origin):
+    return parse(read_text(path, origin), origin)
 
 
 def common_dir(repo):
@@ -181,13 +185,19 @@ def at(repo, commit, path):
     return None if r.returncode else r.stdout.decode("utf-8-sig", "replace")
 
 
+def on_main_entry(repo, path):
+    for ref in MAIN_REFS:
+        commit = rev(repo, ref)
+        text = at(repo, commit, path) if commit else None
+        if text is not None:
+            return ref, commit, text
+    return None
+
+
 def on_main(repo, path):
     """A setup file as the main line holds it, else as the checked-out commit does, or None."""
-    for ref in MAIN_REFS:
-        text = at(repo, ref, path) if rev(repo, ref) else None
-        if text is not None:
-            return text
-    return None
+    entry = on_main_entry(repo, path)
+    return entry[2] if entry else None
 
 
 def inside(path, folder):
@@ -226,20 +236,36 @@ def on_disk(repo, path, origin):
     return rules
 
 
+def first_source(repo, explicit=None):
+    """Find the same setup used for the first look, without parsing its contents."""
+    if explicit:
+        return {"kind": "override", "path": os.path.abspath(explicit), "origin": "given with --config",
+                "text": read_text(explicit, "given with --config")}
+    entry = on_main_entry(repo, SHARED)
+    if entry:
+        ref, commit, text = entry
+        return {"kind": "team", "path": SHARED, "origin": "shared", "ref": ref, "commit": commit, "text": text}
+    mine = private(repo)
+    if mine:
+        pointer = os.path.join(common_dir(repo), PRIVATE)
+        if mine[0] == "file":
+            return {"kind": "private", "path": mine[1], "pointer": pointer, "origin": "private",
+                    "text": read_text(mine[1], "private")}
+        entry = on_main_entry(repo, mine[1])
+        if entry:
+            ref, commit, text = entry
+            return {"kind": "tracked-private", "path": mine[1], "pointer": pointer, "origin": "shared",
+                    "ref": ref, "commit": commit, "text": text}
+        return {"kind": "tracked-private", "path": mine[1], "pointer": pointer, "origin": "shared", "text": None}
+    return None
+
+
 def first_look(repo, explicit=None):
     """The setup that says how to find the change: --config, the team's file on the main line, else a private
     one. The setup the change is measured with is read again from before the change."""
-    if explicit:
-        return read(explicit, "given with --config")
-    text = on_main(repo, SHARED)
-    if text is not None:
-        return parse(text, "shared")
-    mine = private(repo)
-    if mine and mine[0] == "file":
-        return read(mine[1], "private")
-    text = on_main(repo, mine[1]) if mine else None
-    if text is not None:
-        return parse(text, "shared")
+    source = first_source(repo, explicit)
+    if source and source["text"] is not None:
+        return parse(source["text"], source["origin"])
     if os.path.exists(os.path.join(top(repo), SHARED)):
         raise Unmerged(SHARED)
     raise Missing()
