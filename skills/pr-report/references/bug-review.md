@@ -19,8 +19,8 @@ Do not run the changed code.
    unchanged code that the change breaks. Leave out style, naming and missing features unless they cause a real fault.
    Do not report tests. Do not guess, and do not pad the list.
 3. Write `bug-review.json` by hand. Each finding names the affected file and the actual line range on the new side,
-   or `"side": "old"` when the affected code was removed. Give its enclosing function, what happens and under what
-   input or state, and seriousness: 3 for wrong access, money, identity, login, lasting data damage or a core task
+   or `"side": "old"` when the affected code was removed. Give its enclosing function, only effects the code shows and
+   under what input or state, and seriousness: 3 for wrong access, money, identity, login, lasting data damage or a core task
    failing without a workaround; 2 for a noticeable error, a workaround or an edge case; 1 for cosmetic or developer-only
    effects. When unsure between levels, choose the lower one. Use no secret value in the output.
 
@@ -38,6 +38,8 @@ finding wrong by reading the named code and relevant callers, checks and tests. 
 base for removed code; never read the working tree or later history, and do not run the code. Write `bug-disproof.json`, one check per id, copying its stamp. Use `confirmed` when no refutation was
 found, `not_confirmed` when the available code cannot settle it, and `wrong` when the code disproves it. Give the
 reason and lines behind it in plain language. An unsupported or unverified claim must not be called confirmed.
+Every stated effect and the seriousness are part of the claim: `confirmed` requires the code at head to show each one;
+otherwise use `not_confirmed` and name the unsupported part in the reason.
 When the disproof file is written, reply only that it is written.
 
 ```json
