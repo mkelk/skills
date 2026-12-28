@@ -284,7 +284,7 @@ def mechanical(path, lines):
         protected_folder = any(part.lower() in ("models", "dtos") for part in path.replace("\\", "/").split("/")[:-1])
         classes = []
         for index, line in enumerate(lines):
-            match = re.match(r"^\s*(?:(?:public|private|protected|internal|static|abstract|sealed|partial|new)\s+)*class\s+(\w+)", line)
+            match = re.match(r"^\s*(?:(?:public|private|protected|internal|static|abstract|sealed|partial|new)\s+)*(?:class|record(?:\s+class)?)\s+(\w+)", line)
             if match:
                 extent = declaration_range(lines, index)
                 if extent:

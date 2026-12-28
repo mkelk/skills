@@ -46,6 +46,23 @@ class ReadingLine(unittest.TestCase):
         self.assertIn("If you have more time", rendered)
         self.assertIn('class="pt extra"', rendered)
 
+    def test_reading_budget_includes_noncleared_documentation_lines(self):
+        path = "docs/guide.html"
+        guide = os.path.join(os.path.dirname(__file__), "..", "guide.html")
+        with open(guide, encoding="utf-8") as f:
+            source = f.read()
+        repo = change(self, {SERVICE: OLD}, {SERVICE: NEW, path: source})
+        measured_facts = measured(repo)
+        model = check.build(measured_facts, judgement(), repo.path, shop())
+        code = next(f for f in measured_facts["files"] if f["path"] == SERVICE)
+        from facts import expand
+        code_lines = sum(len(expand(code[key]) - expand(code["spacing_" + side]) -
+                             expand(code["mechanical_" + side]) - expand(code["declaration_" + side]))
+                         for side, key in (("new", "added"), ("old", "removed")))
+        expected = len(source.splitlines()) + code_lines
+        self.assertEqual(model["reading_line"]["eligible"], expected)
+        self.assertEqual(model["reading_line"]["limit"], max(40, expected * 24 // 100))
+
     def test_disproof_does_not_move_a_fault_below_the_line(self):
         path = "server/gitlab.py"
         source_path = os.path.join(os.path.dirname(__file__), "..", "scripts", "gitlab.py")

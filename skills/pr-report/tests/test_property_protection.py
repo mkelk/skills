@@ -24,6 +24,13 @@ class PropertyProtection(unittest.TestCase):
             "public class Order", "{", "    public bool Delivery { get; set; }", "}"])
         self.assertIn(3, declarations)
 
+    def test_request_records_keep_plain_properties(self):
+        for declaration in ("record", "record class"):
+            with self.subTest(declaration=declaration):
+                lines = ["public " + declaration + " OrderRequest", "{", "    public string Name { get; init; }", "}"]
+                cosmetic, declarations = facts.mechanical("Bakery.Core/Order.cs", lines)
+                self.assertNotIn(3, cosmetic | declarations)
+
     def test_model_and_dto_folders_protect_other_class_names(self):
         for folder in ("Models", "Dtos"):
             with self.subTest(folder=folder):

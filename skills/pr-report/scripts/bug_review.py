@@ -2,7 +2,7 @@
 """Read changed files for the bug review and prepare its independent disproof pass."""
 import hashlib, json, os, sys, tempfile
 from contextlib import contextmanager
-from common import blob, expand, ranges
+from common import blob, ranges
 import keys
 
 
@@ -97,35 +97,45 @@ def read_file(work, path, before=False, batch=None):
         record_read(work, path, sha, batch)
 
 
-def batches(work, limit=None):
+def batches(work):
     if os.path.exists(os.path.join(work, "bug-batches.json")):
         raise ValueError("The batch list already exists; start a new review in a new work folder.")
     facts = load(work, "facts.json")
     files = [f for f in facts["files"] if f["bucket"] in ("backend", "frontend")]
     files.sort(key=lambda f: (-bool(f.get("areas")), -(f["added_n"] + f["removed_n"]), f["path"]))
-    out, current, size = [], [], 0
-    for f in files:
-        changed = [("old", n) for n in sorted(expand(f["removed"]))] + [("new", n) for n in sorted(expand(f["added"]))]
-        remaining = len(changed)
-        offset = 0
-        while remaining or (not offset and not remaining):
-            if current and (len(current) == 20 or size == 1500):
-                out.append({"files": current, "changed_lines": size})
-                current, size = [], 0
-            take = min(remaining, 1500 - size)
-            segment = changed[offset:offset + take]
+    out, current, size, segment = [], [], 0, []
+    def flush():
+        nonlocal current, size, segment
+        if segment:
             current.append({"path": f["path"], "old": ranges(n for side, n in segment if side == "old"),
-                            "new": ranges(n for side, n in segment if side == "new"), "changed_lines": take})
-            size += take
-            remaining -= take
-            offset += take
-            if not remaining:
-                break
+                            "new": ranges(n for side, n in segment if side == "new"), "changed_lines": len(segment)})
+            size += len(segment)
+        if current:
+            out.append({"files": current, "changed_lines": size})
+        current, size, segment = [], 0, []
+    for f in files:
+        if current and (len(current) == 20 or size == 1500):
+            flush()
+        hunks = [[("old", n) for n in range(a, a + b)] + [("new", n) for n in range(c, c + d)]
+                 for a, b, c, d in f["hunks"]] or [[]]
+        for hunk in hunks:
+            while hunk:
+                if (current and len(current) == 20) or size + len(segment) == 1500:
+                    flush()
+                room = 1500 - size - len(segment)
+                if len(hunk) <= 1500 and len(hunk) > room and (current or segment):
+                    flush()
+                    continue
+                segment.extend(hunk[:room])
+                hunk = hunk[room:]
+        current.append({"path": f["path"], "old": ranges(n for side, n in segment if side == "old"),
+                        "new": ranges(n for side, n in segment if side == "new"), "changed_lines": len(segment)})
+        size += len(segment)
+        segment = []
     if current:
         out.append({"files": current, "changed_lines": size})
     for number, entry in enumerate(out, 1):
         entry["id"] = number
-        entry["selected"] = limit is None or number <= limit
     save(work, "bug-batches.json", {"base": facts["change"]["base"], "head": facts["change"]["head"], "batches": out})
     return out
 
@@ -136,8 +146,8 @@ def get_batch(work, batch):
     if (listing["base"], listing["head"]) != (facts["change"]["base"], facts["change"]["head"]):
         raise ValueError("The batch list belongs to a different change.")
     entry = next((b for b in listing["batches"] if b["id"] == batch), None)
-    if entry is None or not entry["selected"]:
-        raise ValueError("The selected batch does not exist.")
+    if entry is None:
+        raise ValueError("The batch does not exist.")
     return entry
 
 
@@ -153,57 +163,94 @@ def missing_batch_files(work, batch):
             if reads.get(item["path"]) != facts["change"]["base" if files[item["path"]]["status"] == "D" else "head"]]
 
 
+def batch_findings(work, name, allowed):
+    try:
+        value = load(work, name)
+        findings = value["findings"]
+        if not isinstance(findings, list):
+            return None
+        facts = load(work, "facts.json")
+        files = {f["path"]: f for f in facts["files"]}
+        ids = set()
+        prefix = "B%s-%s-" % (name.split("-")[2].split(".")[0], "2" if "-retry." in name else "1")
+        for finding in findings:
+            if not isinstance(finding, dict) or set(finding) - {"id", "path", "side", "start", "end", "function", "what_goes_wrong", "seriousness"}:
+                return None
+            ident, path, side = finding.get("id"), finding.get("path"), finding.get("side", "new")
+            if (not isinstance(ident, str) or not ident.strip() or len(prefix + ident.strip()) > 40 or ident.strip() in ids or
+                    path not in allowed or side not in ("old", "new") or
+                    type(finding.get("start")) is not int or type(finding.get("end")) is not int or
+                    type(finding.get("seriousness")) is not int or finding["seriousness"] not in (1, 2, 3) or
+                    any(not isinstance(finding.get(key), str) or not finding[key].strip() or len(finding[key]) > limit
+                        for key, limit in (("function", 160), ("what_goes_wrong", 600)))):
+                return None
+            sha = facts["change"]["base" if side == "old" else "head"]
+            actual = files[path]["old_path"] if side == "old" else path
+            source = blob(facts["repo"], sha, actual)
+            if source is None or not 1 <= finding["start"] <= finding["end"] <= len(source):
+                return None
+            ids.add(ident.strip())
+        return findings
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def batch_runs(work, batch):
+    entry = get_batch(work, batch)
+    allowed = {f["path"] for f in entry["files"]}
+    first = batch_findings(work, "bug-batch-%d.json" % batch, allowed)
+    retry_name = "bug-batch-%d-retry-files.json" % batch
+    retried = os.path.exists(os.path.join(work, retry_name))
+    retry_files = set(load(work, retry_name)) if retried else set()
+    second = batch_findings(work, "bug-batch-%d-retry.json" % batch, retry_files) if retried else None
+    return allowed, first, retried, retry_files, second
+
+
 def done(work, batch):
-    missing = missing_batch_files(work, batch)
+    missing = unfinished_batch(work, batch)
     if missing:
-        raise ValueError("Batch %d has unopened files: %s" % (batch, ", ".join(missing)))
-    print("Batch %d: every file was recorded opened." % batch)
+        raise ValueError("Batch %d has unopened or unfinished files: %s" % (batch, ", ".join(sorted(missing))))
+    print("Batch %d: every file was recorded opened and findings were handed in." % batch)
 
 
 def retry(work, batch):
-    missing = missing_batch_files(work, batch)
-    name = "bug-batch-%d-retry-files.json" % batch
-    if os.path.exists(os.path.join(work, name)):
+    allowed, first, retried, _, _ = batch_runs(work, batch)
+    if retried:
         raise ValueError("The missed files have already been sent for their one rerun.")
+    missing = set(missing_batch_files(work, batch)) if first is not None else allowed
     if not missing:
         raise ValueError("This batch has no missed files.")
-    save(work, name, missing)
-    print("\n".join(missing))
+    if first is None:
+        with read_lock(work):
+            save(work, "bug-batch-%d-reads.json" % batch, {})
+    save(work, "bug-batch-%d-retry-files.json" % batch, sorted(missing))
+    print("\n".join(sorted(missing)))
+
+
+def unfinished_batch(work, number):
+    allowed, first, retried, retry_files, second = batch_runs(work, number)
+    missing = set(missing_batch_files(work, number))
+    if first is None and not retried:
+        missing |= allowed
+    if retried and second is None:
+        missing |= retry_files
+    return missing
 
 
 def unfinished_files(work):
-    listing = load(work, "bug-batches.json")
-    missing = set()
-    for batch in listing["batches"]:
-        if batch["selected"]:
-            missing.update(missing_batch_files(work, batch["id"]))
-        else:
-            missing.update(f["path"] for f in batch["files"])
-    return sorted(missing)
+    return sorted({path for batch in load(work, "bug-batches.json")["batches"]
+                   for path in unfinished_batch(work, batch["id"])})
 
 
 def finish(work):
-    listing = load(work, "bug-batches.json")
     findings = []
-    for batch in listing["batches"]:
-        if not batch["selected"]:
-            continue
+    for batch in load(work, "bug-batches.json")["batches"]:
         number = batch["id"]
-        missing = missing_batch_files(work, number)
-        retry_name = "bug-batch-%d-retry-files.json" % number
-        attempted_retry = os.path.exists(os.path.join(work, retry_name))
-        if missing and not attempted_retry:
+        _, first, retried, _, second = batch_runs(work, number)
+        if unfinished_batch(work, number) and not retried:
             raise ValueError("Batch %d needs its one rerun before the review can finish." % number)
-        sources = [("bug-batch-%d.json" % number, {f["path"] for f in batch["files"]})]
-        if attempted_retry:
-            sources.append(("bug-batch-%d-retry.json" % number, set(load(work, retry_name))))
-        for run, (name, allowed) in enumerate(sources, 1):
-            value = load(work, name)
-            if not isinstance(value.get("findings"), list):
-                raise ValueError("%s needs a findings list." % name)
-            for finding in value["findings"]:
-                if finding.get("path") not in allowed or not isinstance(finding.get("id"), str):
-                    raise ValueError("%s has a finding without a batch file or id." % name)
+        for run, source in enumerate((first, second), 1):
+            for finding in source or []:
                 findings.append(dict(finding, id="B%d-%d-%s" % (number, run, finding["id"])))
     save(work, "bug-review.json", {"findings": findings})
     print("Combined %d findings; %d files remain unread." % (len(findings), len(unfinished_files(work))))
@@ -225,12 +272,9 @@ def main():
     try:
         if len(args) in (3, 4) and args[0] in ("read", "read-before"):
             read_file(args[1], args[2], before=args[0] == "read-before", batch=int(args[3]) if len(args) == 4 else None)
-        elif len(args) in (2, 3) and args[0] == "batches":
-            limit = int(args[2]) if len(args) == 3 else None
-            if limit is not None and limit < 1:
-                raise ValueError("The batch limit must be positive.")
-            planned = batches(args[1], limit)
-            print("Planned %d batches; %d selected." % (len(planned), sum(b["selected"] for b in planned)))
+        elif len(args) == 2 and args[0] == "batches":
+            planned = batches(args[1])
+            print("Planned %d batches." % len(planned))
         elif len(args) == 3 and args[0] == "done":
             done(args[1], int(args[2]))
         elif len(args) == 3 and args[0] == "missed":

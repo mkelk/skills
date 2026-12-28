@@ -11,6 +11,7 @@ from test_report import SERVICE, NEW, SHOP, change, judgement, measured, till_ch
 import bug_review
 import check
 import facts
+import page
 
 
 class BugBatches(unittest.TestCase):
@@ -46,13 +47,30 @@ class BugBatches(unittest.TestCase):
         self.assertEqual(sum(b["changed_lines"] for b in planned),
                          sum(f["added_n"] + f["removed_n"] for f in facts["files"] if f["bucket"] == "backend"))
         self.assertEqual({f["path"] for b in planned for f in b["files"]}, set(sources))
-        limited_work = tempfile.mkdtemp(prefix="report-capped-batches-")
-        self.addCleanup(shutil.rmtree, limited_work)
-        bug_review.save(limited_work, "facts.json", facts)
-        limited = bug_review.batches(limited_work, 4)
-        self.assertGreater(len(limited), 4)
-        self.assertEqual(sum(b["selected"] for b in limited), 4)
-        self.assertEqual(set(bug_review.unfinished_files(limited_work)), set(sources))
+
+    def test_modified_hunks_stay_together_when_batches_split(self):
+        source_path = os.path.join(os.path.dirname(__file__), "..", "scripts", "facts.py")
+        with open(source_path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        before = "\n".join(lines) + "\n"
+        changed = [line + "  # checked" if 20 <= i < 420 or 620 <= i < 1020 else line
+                   for i, line in enumerate(lines)]
+        path = "server/facts.py"
+        repo = change(self, {path: before}, {path: "\n".join(changed) + "\n"})
+        measured_facts = measured(repo)
+        measured_facts["repo"] = repo.path
+        bug_review.save(self.work, "facts.json", measured_facts)
+        planned = bug_review.batches(self.work)
+        self.assertGreater(len(planned), 1)
+        changed_file = next(f for f in measured_facts["files"] if f["path"] == path)
+        for old, old_count, new, new_count in changed_file["hunks"]:
+            if not old_count or not new_count or old_count + new_count > 1500:
+                continue
+            holders = [entry for batch in planned for entry in batch["files"] if entry["path"] == path and
+                       (old in facts.expand(entry["old"]) or new in facts.expand(entry["new"]))]
+            self.assertEqual(len(holders), 1)
+            self.assertTrue(set(range(old, old + old_count)) <= facts.expand(holders[0]["old"]))
+            self.assertTrue(set(range(new, new + new_count)) <= facts.expand(holders[0]["new"]))
 
     def test_twenty_one_real_files_are_split_at_twenty(self):
         root = os.path.join(os.path.dirname(__file__), "..")
@@ -79,7 +97,8 @@ class BugBatches(unittest.TestCase):
         self.assertEqual([f["path"] for f in planned[0]["files"]], [SERVICE])
         with contextlib.redirect_stdout(io.StringIO()):
             bug_review.read_file(self.work, SERVICE)
-        with self.assertRaisesRegex(ValueError, "unopened files"):
+        bug_review.save(self.work, "bug-batch-1.json", {"findings": []})
+        with self.assertRaisesRegex(ValueError, "unopened or unfinished files"):
             bug_review.done(self.work, 1)
         with contextlib.redirect_stdout(io.StringIO()):
             bug_review.read_file(self.work, SERVICE, batch=1)
@@ -93,10 +112,67 @@ class BugBatches(unittest.TestCase):
         bug_review.save(self.work, "first.json", {"places": []})
         bug_review.save(self.work, "judgement.json", judgement())
         bug_review.batches(self.work)
+        bug_review.save(self.work, "bug-batch-1.json", {"findings": []})
         self.assertEqual(check.checked(self.work)["bug_unread"], [SERVICE])
         with contextlib.redirect_stdout(io.StringIO()):
             bug_review.read_file(self.work, SERVICE, batch=1)
-        self.assertEqual(check.checked(self.work)["bug_unread"], [])
+        model = check.checked(self.work)
+        self.assertEqual(model["bug_unread"], [])
+        page.remember(model, self.work)
+        self.assertIn("every changed server and web page file in the bug review", page.render(model))
+
+    def test_missing_findings_reruns_every_file_and_does_not_claim_success(self):
+        bug_review.batches(self.work)
+        with contextlib.redirect_stdout(io.StringIO()):
+            bug_review.read_file(self.work, SERVICE, batch=1)
+        with self.assertRaisesRegex(ValueError, "unfinished"):
+            bug_review.done(self.work, 1)
+        with contextlib.redirect_stdout(io.StringIO()):
+            bug_review.retry(self.work, 1)
+        self.assertEqual(bug_review.load(self.work, "bug-batch-1-retry-files.json"), [SERVICE])
+        with contextlib.redirect_stdout(io.StringIO()):
+            bug_review.read_file(self.work, SERVICE, batch=1)
+            bug_review.finish(self.work)
+        self.assertEqual(bug_review.load(self.work, "bug-review.json"), {"findings": []})
+        self.assertEqual(bug_review.unfinished_files(self.work), [SERVICE])
+
+    def test_a_failed_batch_does_not_discard_another_batch_finding(self):
+        root = os.path.join(os.path.dirname(__file__), "..", "scripts")
+        source = []
+        for name in ("facts.py", "check.py"):
+            with open(os.path.join(root, name), encoding="utf-8") as f:
+                source.append(f.read())
+        path = "server/report.py"
+        repo = change(self, {}, {path: "\n".join(source)})
+        measured_facts = measured(repo)
+        measured_facts["repo"] = repo.path
+        bug_review.save(self.work, "facts.json", measured_facts)
+        batches = bug_review.batches(self.work)
+        self.assertEqual(len(batches), 2)
+        finding = {"id": "F01", "path": path, "start": 1, "end": 1, "function": "collect",
+                   "what_goes_wrong": "The report can leave a changed line uncounted.", "seriousness": 2}
+        bug_review.save(self.work, "bug-batch-1.json", {"findings": [finding]})
+        with contextlib.redirect_stdout(io.StringIO()):
+            bug_review.read_file(self.work, path, batch=1)
+            bug_review.read_file(self.work, path, batch=2)
+            bug_review.retry(self.work, 2)
+            bug_review.read_file(self.work, path, batch=2)
+            bug_review.finish(self.work)
+        self.assertEqual([x["id"] for x in bug_review.load(self.work, "bug-review.json")["findings"]], ["B1-1-F01"])
+        self.assertEqual(bug_review.unfinished_files(self.work), [path])
+
+    def test_invalid_findings_get_one_complete_rerun(self):
+        bug_review.batches(self.work)
+        bug_review.save(self.work, "bug-batch-1.json", {"findings": [{"id": "F01", "path": SERVICE}]})
+        with contextlib.redirect_stdout(io.StringIO()):
+            bug_review.read_file(self.work, SERVICE, batch=1)
+            bug_review.retry(self.work, 1)
+            bug_review.read_file(self.work, SERVICE, batch=1)
+        bug_review.save(self.work, "bug-batch-1-retry.json", {"findings": []})
+        with contextlib.redirect_stdout(io.StringIO()):
+            bug_review.done(self.work, 1)
+            bug_review.finish(self.work)
+        self.assertEqual(bug_review.unfinished_files(self.work), [])
 
     def test_new_change_sets_batch_records_aside(self):
         bug_review.batches(self.work)
@@ -114,6 +190,7 @@ class BugBatches(unittest.TestCase):
 
     def test_retry_is_once_and_unopened_file_remains_visible(self):
         bug_review.batches(self.work)
+        bug_review.save(self.work, "bug-batch-1.json", {"findings": []})
         with contextlib.redirect_stdout(io.StringIO()):
             bug_review.retry(self.work, 1)
         with self.assertRaisesRegex(ValueError, "already been sent"):
@@ -123,5 +200,5 @@ class BugBatches(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             bug_review.finish(self.work)
         self.assertEqual(bug_review.unfinished_files(self.work), [SERVICE])
-        with self.assertRaisesRegex(ValueError, "unopened files"):
+        with self.assertRaisesRegex(ValueError, "unopened or unfinished files"):
             bug_review.done(self.work, 1)

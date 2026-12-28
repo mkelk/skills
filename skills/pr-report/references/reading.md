@@ -57,7 +57,7 @@ person decides and shows the reason beside it. The place stays, and its lines st
 ## Your reading
 
 Before `first.json` is handed in, read nothing from the second reader (`second.json`, `second.sealed.json`),
-the bug review (`bug-review.json`, `bug-reads.json`, `bug-disproof-input.json`, `bug-disproof.json`) or an
+the bug review (any `bug-*.json` file) or an
 earlier report (`*.earlier-*.json`, `places.json`, `report-*.html`). Read `<work folder>/candidates.md`, the team's
 notes first, then the change itself (`git diff <base> <head> -- <path>`) for every changed server and web page function
 in any area, every server file in a sensitive or database area, and every file the checklist points at. Each changed
@@ -91,8 +91,8 @@ knowing". For a place whose lines did not change since `judgement.earlier-*.json
 for word, so the person's answer is still theirs.
 
 Order places by what would most likely stop an approval. The check ranks those both readers named first, then faults,
-decisions and settled places, preserving their order within each rank. It puts the reading line at 24% of non-cleared
-changed server and web lines, at least 40 lines. A place holding rule-required lines stays above it. Other places past
+decisions and settled places, preserving their order within each rank. It puts the reading line at 24% of all non-cleared
+changed lines, at least 40 lines. A place holding rule-required lines stays above it. Other places past
 it fold under "If you have more time". Questions in that fold still count in the fixed verdict. Each has a `kind`:
 
 - `settled`: reading the code answers it. No test is run, so a test is never what settles it. Give the answer and its
@@ -124,11 +124,7 @@ effect in the label. For the docs question (`stale_docs`), open the docs lines `
 describe the old way; flag it when they do. A checklist item you flag belongs in the `checklist` list of the place that covers it; one that
 no place covers becomes a point of its own.
 
-Write for someone who has not read the change. State the finding first, in whole sentences that start with who does
-what. Explain each thing in everyday words before any code name; keep code names out of titles and questions. Name
-the specific case instead of using vague references. Ask one question the person can answer without more code. Give
-reasons that say what the lines do, not just the measurement. Keep each claim as strong as its evidence. Use plain
-text only (backticks for code names). No other keys are accepted.
+Write every text by `<skill>/references/writing.md`. Use plain text only (backticks for code names). No other keys are accepted.
 
 ```json
 {

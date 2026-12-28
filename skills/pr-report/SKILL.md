@@ -78,7 +78,7 @@ with it through `--config`, as the script prints.
 5. Run `python3 <skill>/scripts/check.py plan <work folder>` before writing the judgement. Start a fresh agent with
    only the work folder, repository path and "The judgement" in `references/reading.md`; it puts the two lists together
    in `judgement.json`, then runs `check.py <work folder>` to check it and record the reading line. It follows the
-   judgement section's plain-language rules.
+   judgement section and `references/writing.md`.
 6. The third reader, when `judgement.json` has a `fault` place. `python3 <skill>/scripts/third.py <work folder>`, then
    a fresh agent that gets only the text under "The third reader" in `references/reading.md`, the work folder and the
    repository path. It writes `third.json`. Change `judgement.json` afterwards and the third reader must look again.

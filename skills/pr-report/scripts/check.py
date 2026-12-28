@@ -572,7 +572,8 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
         p["found"] = None if seconds is None or firsts is None else "both" if a and b else "second" if b else "first"
     kind_order = {"fault": 0, "decide": 1, "settled": 2}
     out_places.sort(key=lambda p: (p["found"] != "both", kind_order[p["rank_kind"]]))
-    eligible = {line for line in every - spaced - cleared if files[line[0]]["bucket"] in ("backend", "frontend")}
+    eligible = every - spaced - cleared
+    place_eligible = {line for line in eligible if files[line[0]]["bucket"] in ("backend", "frontend")}
     limit = max(40, len(eligible) * 24 // 100)
     spent, above, crossed, ranked = set(), set(), False, []
     large_uncovered = {f["path"] for f in facts["files"] if f["status"] == "A" and
@@ -581,7 +582,7 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
     flagged = ({key for key, value in checklist_values.items() if isinstance(value, dict) and value.get("flag")}
                if isinstance(checklist_values, dict) else set())
     for p in out_places:
-        lines = p["mine"] & eligible
+        lines = p["mine"] & place_eligible
         required_large = {path for path, _, _ in p["mine"]} & large_uncovered
         required = bool(p["mine"] & floor or required_large or set(p["checklist"]) & flagged)
         large_uncovered -= required_large
@@ -917,6 +918,7 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
             raise Refused("bug disproof names a finding that is not in the review")
     return {
         "bug_review_ran": bug is not None, "bug_findings": findings, "bug_disproved": disproved, "bug_unread": unread_bug,
+        "bug_batched": bug_scope is not None,
         "change": change, "totals": {"lines": total, "files": len(files)}, "counts": counts, "whole": whole,
         "untested": facts["radar"]["proof"]["level"] == "high",
         "small": small, "title": text(judgement["title"], "title", 160),

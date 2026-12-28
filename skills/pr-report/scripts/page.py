@@ -700,7 +700,7 @@ def body(m):
               "" if m["report_may_leave"] else " This page holds code. The setup for this repository says the page stays on this computer.")]
 
     line = m["reading_line"]
-    out.append('<p class="note">The reading line allows %s from %s non-cleared changed server and web lines. '
+    out.append('<p class="note">The reading line allows %s from %s non-cleared changed lines. '
                'Places with rule-required lines stay above it, even when they take the total past the line.</p>' %
                (plural(line["limit"], "line"), n(line["eligible"])))
     settled = [p for p in m["places"] if p["kind"] == "settled" and not p["below_line"]]
@@ -755,7 +755,8 @@ def body(m):
         out.append('<section><h3>Files not opened for the bug review</h3><p>The file-reading record does not show these changed files. The bug review may be incomplete.</p><ul>%s</ul></section>' %
                    "".join('<li><code>%s</code></li>' % e(path) for path in m["bug_unread"]))
     else:
-        out.append('<p>The file-reading record includes every changed file. This record cannot prove the reader understood each file.</p>')
+        scope = "every changed server and web page file in the bug review" if m["bug_batched"] else "every changed file"
+        out.append('<p>The file-reading record includes %s. This record cannot prove the reader understood each file.</p>' % scope)
     out.append(gitlab_section(m["gitlab"], c["head"]))
     out.append('<section id="earlier" hidden><h2>Answers from an earlier report whose point is gone</h2><p class="sub">Each one '
                'stays open until you say it is dealt with.</p><ul class="settled"></ul></section>')
