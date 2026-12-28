@@ -31,7 +31,7 @@ type Read =
     };
 type Held = { base?: number; name: string; copy: string; until: number };
 type Sheet = { start: number; blocks: number; size: number; ttlHours: number; holds: Held[]; other: Held[] };
-type Verdict = { verdict: "never" | "setting" | "block" | "hold" | "go" | "unknown"; words?: string; source?: string; missing?: string[]; read_as?: string | null; why?: string };
+type Verdict = { verdict: "never" | "setting" | "ask" | "standing" | "granted" | "block" | "hold" | "go" | "unknown"; words?: string; source?: string; missing?: string[]; read_as?: string | null; why?: string; grant_entries?: string[]; host?: string | null };
 
 function age(at: number, now: number): string {
   const s = Math.max(0, Math.round((now - at) / 1000));
@@ -347,6 +347,9 @@ function Said({ command, v, sheet }: { command: string; v: Verdict; sheet: Sheet
     case "go": tone = "ok"; head = "Goes"; body = v.why ?? "No rule matches it."; break;
     case "never": tone = "danger"; head = "Stopped"; body = v.words || "The repository reserves it for you."; break;
     case "setting": tone = "warn"; head = "Stopped until it sets " + (v.missing ?? []).join(" and "); body = v.words || "Without it the command reaches what another copy uses."; break;
+    case "ask": tone = "warn"; head = "Held for your yes"; body = `${v.words ?? "The repository holds it for you."} Infinitary shows you this exact command on a consent card; one click lets that one call run.${v.grant_entries?.length ? " A grant could cover it." : ""}`; break;
+    case "standing": tone = "ok"; head = "Goes, for every task"; body = v.words || "The repository lets crewmates run it without asking."; break;
+    case "granted": tone = "ok"; head = "Goes under a grant"; body = "A live grant for this copy covers it, so no card is raised."; break;
     case "block": tone = "warn"; head = "Takes a port block"; body = `If this copy holds no block yet, its first call stops once while one is handed out and the same command then goes; with a block held it goes at once; with none free it stops.${free !== null ? ` ${free} of ${sheet?.blocks} blocks are free now.` : ""}`; break;
     case "hold": tone = "warn"; head = "Held"; body = `${v.words ?? "A named single thing"} is held for a time; if another copy holds it, the command stops until it is free.`; break;
     default: tone = "ring"; head = "Not tested"; body = v.why ?? "The guard gave no answer.";
@@ -407,7 +410,7 @@ function Steps({ by }: { by: Map<SectionKey, Section> }) {
 
 function Row({ s, open, toggle }: { s: Section; open: boolean; toggle: () => void }) {
   const lines = s.lines.filter((l) => l.trim() !== "");
-  const ruleSection = s.def.key === "needsblock" || s.def.key === "never" || s.def.key === "otherholds";
+  const ruleSection = s.def.key === "needsblock" || s.def.key === "never" || s.def.key === "askfirst" || s.def.key === "mayrun" || s.def.key === "grantcover" || s.def.key === "otherholds";
   const rs = ruleSection ? rules(s.lines) : [];
   const shown = ruleSection ? rs.slice(0, 3) : lines.slice(0, 6);
   const more = (ruleSection ? rs.length : lines.length) - shown.length;

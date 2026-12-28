@@ -128,6 +128,7 @@ svg .dot { fill: var(--badge); }
 details pre { margin: 8px 0 4px; background: var(--bg); }
 .go { color: var(--ok); font-weight: 600; }
 .no { color: var(--stop); font-weight: 600; }
+.ask { color: var(--you); font-weight: 600; text-decoration: underline; }
 @media (max-width: 560px) {
   table.cmds thead { display: none; }
   table.cmds tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--line); }
@@ -425,6 +426,9 @@ The <a href="#example">example below</a> shows both files whole, with notes.</p>
       <dt>Needs a block</dt><dd>Commands that need their own ports, such as a dev server.</dd>
       <dt>Needs a setting</dt><dd>Commands that must set something on their own command line, such as <code>UI_PORT=…</code>.</dd>
       <dt>Never from a crewmate</dt><dd>Commands only a person runs, such as a deploy.</dd>
+      <dt>Ask the captain first</dt><dd>Optional. Some of those commands wait for a person's yes instead of being stopped.</dd>
+      <dt>Crewmates may run</dt><dd>Optional. Held commands that go for every task without asking, such as read-only ones.</dd>
+      <dt>A grant may cover</dt><dd>Optional. Held commands a person may allow one task to run for a few hours, against one server.</dd>
       <dt>Other holds</dt><dd>Single things one copy uses at a time, for a time limit.</dd>
     </dl>
   </article>
@@ -548,6 +552,10 @@ human gates: a real card payment, and the nightly stock import on the production
     <div class="ann-note"><p><b>Never from a crewmate.</b> Commands only a person runs. The guard stops each one and gives the crewmate the words after the colon, so they say why, and what to do instead.</p></div>
   </div>
   <div class="ann-row">
+    <div class="ann-code"><code><span class="l h">## Ask the captain first</span><span class="l">- `^pnpm shop db:reset\b`: Resetting the shared database waits for your yes.</span></code></div>
+    <div class="ann-note"><p><b>Ask the captain first.</b> A command that is also listed under Never is not stopped but held: Infinitary shows its exact text on a card, and one click lets that one call run. A command listed under Never and not here is still stopped, and a guard too old to read this section stops all of them, so the file fails closed.</p><p>Two more optional sections build on it. <b>Crewmates may run</b> names held commands that go for every task, and <b>A grant may cover</b> names the held commands you may allow one task to run for up to 12 hours, against one named server, with one click on a grant card.</p></div>
+  </div>
+  <div class="ann-row">
     <div class="ann-code"><code><span class="l h">## Other holds</span><span class="l">- `^pnpm shop test:payments\b`: payment sandbox, 30 min</span></code></div>
     <div class="ann-note"><p><b>Other holds.</b> A single thing only one copy may use at a time. The first copy to run the payment tests holds the payment sandbox for 30 minutes; another copy is told to wait.</p></div>
   </div>
@@ -578,6 +586,9 @@ settings file: .env
 - `^pnpm shop db:reset\b`: It wipes the development database that every copy shares.
 - `^docker (system |image )?prune\b`: The computer is shared. Remove only what this copy made, by its name.
 
+## Ask the captain first
+- `^pnpm shop db:reset\b`: Resetting the shared database waits for your yes.
+
 ## Other holds
 - `^pnpm shop test:payments\b`: payment sandbox, 30 min</code></pre>
 </details>
@@ -592,6 +603,7 @@ settings file: .env
     <tr><td><code class="nowrap">UI_PORT=4412 npx playwright test</code></td><td><span class="go">Runs</span>, on the block the copy already holds.</td></tr>
     <tr><td><code>pnpm shop deploy</code></td><td><span class="no">Stops it</span>, with the reason “Only a person deploys, from the main checkout, after a merge.”</td></tr>
     <tr><td><code class="nowrap">timeout 600 pnpm run shop deploy</code></td><td><span class="no">Stops it</span> the same way: the guard sees through <code>timeout</code> and <code>run</code>.</td></tr>
+    <tr><td><code>pnpm shop db:reset</code></td><td><span class="ask">Holds it for your yes</span>: Infinitary shows you this exact command on a card; one click lets that one call run.</td></tr>
     <tr><td><code>pnpm shop test:payments</code></td><td><span class="go">Runs</span>, and holds the payment sandbox for 30 minutes. Another copy that runs it meanwhile is <span class="no">stopped</span> until then.</td></tr>
     <tr><td><code>pnpm shop test</code></td><td><span class="go">Runs</span>: no line names it.</td></tr>
   </tbody>
@@ -611,7 +623,7 @@ Without them the crew still follows the method, but nothing stops a slip.</p>
 <figure aria-label="The four questions the guard asks about one command">
   <div class="fig">
   <svg viewBox="-2 -2 884 240" role="img" aria-labelledby="f4t">
-    <title id="f4t">A crewmate runs a command. Is it marked never from a crewmate? If yes, it is stopped with the repository's reason. Does it need a setting it does not set? If yes, it is stopped until it runs again with the setting. Does it need a thing another copy holds? If yes, it waits. Does it need a port block? If yes, it gets its own block of 10 ports written to its settings file. Otherwise it runs.</title>
+    <title id="f4t">A crewmate runs a command. Is it marked never from a crewmate? If yes, it is stopped with the repository's reason, unless the repository also lists it under ask the captain first, and then it waits for the captain's yes. Does it need a setting it does not set? If yes, it is stopped until it runs again with the setting. Does it need a thing another copy holds? If yes, it waits. Does it need a port block? If yes, it gets its own block of 10 ports written to its settings file. Otherwise it runs.</title>
     <defs>
       <marker id="f4a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0 L10 5 L0 10 z"/></marker>
     </defs>
@@ -677,6 +689,7 @@ Without them the crew still follows the method, but nothing stops a slip.</p>
 </figure>
 <ul>
   <li><b>Never from a crewmate</b> covers things only a person should do, such as a deploy. The stop quotes the repository's own reason.</li>
+  <li><b>Ask the captain first</b> turns a stop into a question for one chosen command: the guard holds it, Infinitary shows the exact command on a consent card, and one click lets that one call run. <b>Crewmates may run</b> lets named held commands go for every task, and <b>A grant may cover</b> lets you allow one task to run named ones, against one server, for up to 12 hours, with a click on the grant itself. Making a grant is always held for your click, and nothing but its end time or the task closing removes it.</li>
   <li><b>Needs a setting</b> catches, for example, a test run with no <code>UI_PORT=…</code> in front, whose test server would otherwise take the main checkout's port. The same command with the setting in front goes on.</li>
   <li><b>Other holds</b> keeps a single thing, such as a shared test database, for one copy at a time, for a time limit. A thing nobody holds is held for this copy, and the command goes.</li>
   <li><b>A port block</b> is handed out the first time a copy needs one. The stop says so in its first words, so the crewmate runs the same command again instead of reporting itself blocked.</li>

@@ -39,7 +39,7 @@ SHARED = """# Increments: shared things
 settings file: .env
 - `WEB_PORT` = base
 - `WORKER_PORT` = base+1
-- `FP_UI_DB_DIR` = /tmp/fp-ui-{base+2}
+- `APP_UI_DB_DIR` = /tmp/app-ui-{base+2}
 
 ## Needs a block
 - `test:ui|playwright|next dev`
@@ -153,7 +153,7 @@ class GuardTests(unittest.TestCase):
             env = f.read()
         self.assertIn("WEB_PORT=4400", env)
         self.assertIn("WORKER_PORT=4401", env)
-        self.assertIn("FP_UI_DB_DIR=/tmp/fp-ui-4402", env)
+        self.assertIn("APP_UI_DB_DIR=/tmp/app-ui-4402", env)
         self.assertIn("OTHER=1", env)
         self.assertEqual(env.count("WEB_PORT"), 1)
         again = run(GUARD, bash(self.a, "pnpm test:ui"), self.state)
@@ -204,7 +204,7 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("lost block 4400's lines", r.stderr)
         env = self.env_of(self.a)
-        for line in ("WEB_PORT=4400", "WORKER_PORT=4401", "FP_UI_DB_DIR=/tmp/fp-ui-4402", "OTHER=2",
+        for line in ("WEB_PORT=4400", "WORKER_PORT=4401", "APP_UI_DB_DIR=/tmp/app-ui-4402", "OTHER=2",
                      "REMOTE_HOST=build-host"):
             self.assertIn(line, env.splitlines())
         again = run(GUARD, bash(self.a, "pnpm test:ui"), self.state)
@@ -212,15 +212,15 @@ class GuardTests(unittest.TestCase):
 
     def test_mainline_port_values_are_replaced(self):
         run(GUARD, bash(self.a, "next dev"), self.state)
-        write(self.a, ".env", "export WEB_PORT=3900\nWORKER_PORT=\"3901\" # main\nWEB_PORT=3900\nFP_UI_DB_DIR=/tmp/fp-ui-4402\n")
+        write(self.a, ".env", "export WEB_PORT=3900\nWORKER_PORT=\"3901\" # main\nWEB_PORT=3900\nAPP_UI_DB_DIR=/tmp/app-ui-4402\n")
         r = run(GUARD, bash(self.a, "next dev"), self.state)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.env_of(self.a).splitlines(),
-                         ["WEB_PORT=4400", "WORKER_PORT=4401", "WEB_PORT=4400", "FP_UI_DB_DIR=/tmp/fp-ui-4402"])
+                         ["WEB_PORT=4400", "WORKER_PORT=4401", "WEB_PORT=4400", "APP_UI_DB_DIR=/tmp/app-ui-4402"])
 
     def test_quoted_and_exported_lines_are_kept(self):
         run(GUARD, bash(self.a, "next dev"), self.state)
-        text = "export WEB_PORT=4400\nWORKER_PORT='4401'\nFP_UI_DB_DIR=\"/tmp/fp-ui-4402\" # private\n"
+        text = "export WEB_PORT=4400\nWORKER_PORT='4401'\nAPP_UI_DB_DIR=\"/tmp/app-ui-4402\" # private\n"
         write(self.a, ".env", text)
         r = run(GUARD, bash(self.a, "next dev"), self.state)
         self.assertEqual((r.returncode, r.stderr), (0, ""))
@@ -321,6 +321,353 @@ settings file: .env
 """
 ROOT_PACKAGE = '{"name": "x", "scripts": {"app": "tsx scripts/app.ts", "test": "vitest run"}}'
 WEB_PACKAGE = '{"name": "@x/web", "scripts": {"dev": "next dev --port ${WEB_PORT:-3900}", "build": "next build"}}'
+
+
+ASKING = """# Increments: shared things
+
+## Never from a crewmate
+- `^pnpm app remote:status\\b`: Production reads are the captain's.
+- `^pnpm app remote:logs\\b`: Logs are the captain's.
+- `^pnpm app remote:deliver\\b`: Delivering mail is the captain's.
+- `^ssh example-prod\\b`: Production shell is the captain's.
+- `^pnpm app deploy\\b`: Deploys are the captain's.
+
+## Ask the captain first
+- `^pnpm app remote:status\\b`: Production status waits for the captain's yes.
+- `^pnpm app remote:logs\\b`: Logs wait for the captain's yes.
+- `^pnpm app remote:deliver\\b`: Delivering waits for the captain's yes.
+- `^ssh example-prod\\b`
+
+## Crewmates may run
+- `^pnpm app remote:logs\\b`
+
+## A grant may cover
+- `^pnpm app remote:status\\b`
+- `^ssh example-prod\\b`
+"""
+STATUS = "DEPLOY_HOST=example-prod pnpm app remote:status"
+
+
+class AskAndGrantTests(unittest.TestCase):
+    """## Ask the captain first, ## Crewmates may run, ## A grant may cover and guard.py grant."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.state = os.path.join(self.tmp, "state")
+        self.a = make_repo(self.tmp, "a", {".increments/shared.md": ASKING})
+        self.b = make_repo(self.tmp, "b", {".increments/shared.md": ASKING})
+        self.plain = make_repo(self.tmp, "plain", {".increments/shared.md": SHARED})
+        self.none = make_repo(self.tmp, "none", {"README.md": "x"})
+
+    def env(self, **extra):
+        e = dict(os.environ, INCREMENTS_STATE=self.state)
+        e.pop("CLAUDE_CODE_SESSION_ID", None)
+        e.update(extra)
+        return e
+
+    def hook(self, copy, cmd, session="s1", shell_session="s1"):
+        env = self.env(**({"CLAUDE_CODE_SESSION_ID": shell_session} if shell_session else {}))
+        event = bash(copy, cmd)
+        event["session_id"] = session
+        return subprocess.run([sys.executable, GUARD], input=json.dumps(event), capture_output=True, text=True, env=env)
+
+    def asked(self, r):
+        self.assertEqual((r.returncode, r.stderr), (0, ""), r.stderr)
+        out = json.loads(r.stdout)["hookSpecificOutput"]
+        self.assertEqual(out["hookEventName"], "PreToolUse")
+        self.assertEqual(out["permissionDecision"], "ask")
+        return out["permissionDecisionReason"]
+
+    def went(self, r):
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""), r.stderr)
+
+    def grant(self, copy, *args, session="s1"):
+        env = self.env(**({"CLAUDE_CODE_SESSION_ID": session} if session else {}))
+        return subprocess.run([sys.executable, GUARD, "grant"] + list(args), cwd=copy, capture_output=True,
+                              text=True, env=env)
+
+    def grants(self):
+        with open(os.path.join(self.state, "grants.json")) as f:
+            return json.load(f)["grants"]
+
+    # 1. ask instead of stop
+    def test_a_never_command_also_listed_to_ask_is_held_with_the_repos_words(self):
+        why = self.asked(self.hook(self.a, "pnpm app remote:status"))
+        self.assertIn("Production status waits for the captain's yes", why)
+        self.assertIn("consent card", why)
+        self.assertIn("this exact command", why)
+
+    def test_held_in_every_wrapping_the_never_rule_reads(self):
+        for cmd in ("DEPLOY_HOST=example-prod pnpm app remote:status", "timeout 60 pnpm app remote:status",
+                    "bash -c 'pnpm app remote:status'", "echo hi && pnpm app remote:status | head"):
+            self.asked(self.hook(self.a, cmd))
+
+    def test_env_options_do_not_hide_a_never_command(self):
+        for cmd in ("env -vu X pnpm app deploy", "env -iu X pnpm app deploy", "env -S 'pnpm app deploy'",
+                    "env --split-string='pnpm app deploy' --"):
+            self.assertEqual(self.hook(self.a, cmd).returncode, 2, cmd)
+        self.asked(self.hook(self.a, "env -vu X pnpm app remote:status"))
+
+    def test_a_never_command_not_listed_to_ask_is_still_stopped(self):
+        r = self.hook(self.a, "pnpm app deploy --prod")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("Deploys are the captain's", r.stderr)
+        self.assertEqual(r.stdout, "")
+
+    def test_fails_closed_a_stop_beats_an_ask_in_the_same_call(self):
+        for cmd in ("pnpm app remote:status; pnpm app deploy", "pnpm app deploy && pnpm app remote:status",
+                    "bash -c 'pnpm app remote:status; pnpm app deploy'"):
+            r = self.hook(self.a, cmd)
+            self.assertEqual(r.returncode, 2, cmd)
+            self.assertEqual(r.stdout, "", cmd)
+
+    def test_a_repo_without_the_section_stops_as_before(self):
+        # what an older guard does with the same file: it never reads the section, so the Never line stops
+        text = ASKING.split("## Ask the captain first")[0]
+        copy = make_repo(self.tmp, "old", {".increments/shared.md": text})
+        r = self.hook(copy, "pnpm app remote:status")
+        self.assertEqual(r.returncode, 2)
+
+    def test_the_ask_section_alone_never_lets_a_command_through(self):
+        text = "## Ask the captain first\n- `^pnpm app remote:status\\b`: words\n"
+        copy = make_repo(self.tmp, "only", {".increments/shared.md": text})
+        self.went(self.hook(copy, "pnpm app remote:status"))  # nothing marks it never, so nothing changes
+
+    def test_a_stop_for_a_missing_setting_still_beats_an_ask(self):
+        text = ASKING + "\n## Needs a setting\n- `^pnpm app remote:status\\b` needs `APP_X`: needs it\n"
+        copy = make_repo(self.tmp, "set", {".increments/shared.md": text})
+        self.assertEqual(self.hook(copy, "pnpm app remote:status").returncode, 2)
+        self.asked(self.hook(copy, "APP_X=1 pnpm app remote:status"))
+
+    def test_unrelated_commands_and_other_repos_go(self):
+        self.went(self.hook(self.a, "ls -la"))
+        self.went(self.hook(self.none, "pnpm app remote:status"))
+        self.assertEqual(self.hook(self.plain, "myapp deploy").returncode, 2)
+
+    # 2. standing: Crewmates may run
+    def test_a_held_command_listed_to_run_goes_for_every_task(self):
+        self.went(self.hook(self.a, "pnpm app remote:logs --tail 20"))
+        self.went(self.hook(self.b, "bash -c 'pnpm app remote:logs'"))
+        self.asked(self.hook(self.a, "pnpm app remote:logs; pnpm app remote:status"))  # one held form needs the yes
+        self.assertEqual(self.hook(self.a, "pnpm app remote:logs; pnpm app deploy").returncode, 2)
+
+    def test_the_crew_section_alone_does_not_loosen_a_stop(self):
+        text = ASKING.replace("## Ask the captain first\n", "## Ask the captain first\n- `^none\\b`\n").replace(
+            "- `^pnpm app remote:logs\\b`: Logs wait for the captain's yes.\n", "")
+        copy = make_repo(self.tmp, "nologs", {".increments/shared.md": text})
+        self.assertEqual(self.hook(copy, "pnpm app remote:logs").returncode, 2)
+
+    # 3. grants
+    def test_the_ask_names_the_exact_grant_line_where_a_grant_could_cover_it(self):
+        why = self.asked(self.hook(self.a, STATUS))
+        self.assertIn("grant --host example-prod --hours 12 '^pnpm app remote:status\\b'", why)
+        self.assertIn(GUARD, why)
+        self.assertNotIn("grant --host", self.asked(self.hook(self.a, "pnpm app remote:deliver")))
+
+    def test_a_grant_is_recorded_with_copy_conversation_host_entries_and_end(self):
+        before = time.time()
+        r = self.grant(self.a, "--host", "example-prod", "--hours", "2", "^pnpm app remote:status\\b")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        g = self.grants()
+        self.assertEqual(len(g), 1)
+        self.assertEqual((g[0]["copy"], g[0]["conversation"], g[0]["host"], g[0]["entries"]),
+                         (self.a, "s1", "example-prod", ["^pnpm app remote:status\\b"]))
+        self.assertAlmostEqual(g[0]["end"], before + 7200, delta=30)
+
+    def test_a_held_command_that_needs_a_block_or_a_hold_still_gets_it_before_the_ask(self):
+        text = ASKING + "\n## Needs a block\n- `^pnpm app remote:status\\b`\n\n## Ports\nsettings file: .env\n- `WEB_PORT` = base\n"
+        copy = make_repo(self.tmp, "blk", {".increments/shared.md": text})
+        first = self.hook(copy, "pnpm app remote:status")
+        self.assertEqual(first.returncode, 2)
+        self.assertIn("port block", first.stderr)
+        self.asked(self.hook(copy, "pnpm app remote:status"))
+
+    def test_a_grants_file_with_wrong_types_cannot_make_the_guard_fail_open(self):
+        os.makedirs(self.state)
+        with open(os.path.join(self.state, "grants.json"), "w") as f:
+            json.dump({"grants": [{"copy": self.a, "host": "example-prod", "end": time.time() + 99,
+                                   "conversation": "", "entries": 5}, 7, {"copy": 1}]}, f)
+        self.asked(self.hook(self.a, STATUS))
+        self.assertEqual(self.hook(self.a, "pnpm app deploy").returncode, 2)
+
+    def test_the_grant_command_is_always_held_for_the_captains_yes(self):
+        line = "python3 %s grant --host example-prod --hours 2 '^pnpm app remote:status\\b'" % GUARD
+        for copy in (self.a, self.plain, self.none):
+            why = self.asked(self.hook(copy, line))
+            self.assertIn("makes a grant", why)
+        self.asked(self.hook(self.a, "bash -c %s" % json.dumps(line)))
+        self.asked(self.hook(self.a, "cd /tmp && python3 ./guard.py grant --host x --hours 1 e"))
+        self.asked(self.hook(self.a, "G=grant; python3 guard.py $G --host x --hours 1 e"))
+        self.assertFalse(os.path.exists(self.state), "the hook alone records nothing")
+
+    def test_a_grant_refuses_an_entry_not_on_the_default_branchs_list(self):
+        for entry in ("^pnpm app remote:deliver\\b", "^pnpm app deploy\\b", "pnpm app remote:status"):
+            r = self.grant(self.a, "--host", "example-prod", "--hours", "1", entry)
+            self.assertEqual(r.returncode, 1, entry)
+            self.assertIn("not on the default branch's list", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.state, "grants.json")))
+        # the copy's own file does not count: only the default branch's
+        write(self.a, ".increments/shared.md", ASKING + "- `^pnpm app remote:deliver\\b`\n")
+        r = self.grant(self.a, "--host", "example-prod", "--hours", "1", "^pnpm app remote:deliver\\b")
+        self.assertEqual(r.returncode, 1)
+
+    def test_a_grant_ends_at_most_twelve_hours_away(self):
+        for hours in ("12.5", "13", "100", "0", "-1", "x"):
+            r = self.grant(self.a, "--host", "example-prod", "--hours", hours, "^pnpm app remote:status\\b")
+            self.assertEqual(r.returncode, 1, hours)
+            self.assertIn("at most 12 hours", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.state, "grants.json")))
+        r = self.grant(self.a, "--host", "example-prod", "--hours", "12", "^pnpm app remote:status\\b")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_grant_needs_a_plain_host_and_a_repo_with_increments(self):
+        bad = self.grant(self.a, "--host", "bad host;x", "--hours", "1", "^pnpm app remote:status\\b")
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("such as example-prod", bad.stderr)  # the refusal's example is a neutral alias
+        self.assertEqual(self.grant(self.none, "--host", "h", "--hours", "1", "e").returncode, 1)
+        self.assertEqual(self.grant(self.plain, "--host", "h", "--hours", "1", "e").returncode, 1)
+
+    def grant_status(self, copy=None, hours="2", session="s1"):
+        r = self.grant(copy or self.a, "--host", "example-prod", "--hours", hours, "^pnpm app remote:status\\b",
+                       session=session)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_held_command_goes_under_a_live_grant_with_its_own_host(self):
+        self.grant_status()
+        self.went(self.hook(self.a, STATUS))
+        self.went(self.hook(self.a, "bash -c 'DEPLOY_HOST=example-prod pnpm app remote:status'"))
+        self.went(self.hook(self.a, "env DEPLOY_HOST=example-prod pnpm app remote:status --json"))
+        self.went(self.hook(self.a, "timeout 60 env DEPLOY_HOST=example-prod pnpm app remote:status"))
+        self.went(self.hook(self.a, "env -S 'DEPLOY_HOST=example-prod pnpm app remote:status'"))
+
+    def test_the_host_must_be_the_grants_and_set_by_the_command_itself(self):
+        self.grant_status()
+        for cmd in ("pnpm app remote:status", "DEPLOY_HOST=example-stage pnpm app remote:status",
+                    "DEPLOY_HOST=example-prod true; pnpm app remote:status",
+                    "DEPLOY_HOST=example-prod env -u DEPLOY_HOST pnpm app remote:status",
+                    "DEPLOY_HOST=$H pnpm app remote:status",
+                    # only a setting in front of the command (or after env) counts: nothing that merely
+                    # looks like it, or that a shell may skip, run elsewhere or undo
+                    "export DEPLOY_HOST=example-prod; pnpm app remote:status",
+                    "(export DEPLOY_HOST=example-prod); pnpm app remote:status",
+                    "true || export DEPLOY_HOST=example-prod; pnpm app remote:status",
+                    "DEPLOY_HOST=example-prod; pnpm app remote:status",
+                    "DEPLOY_HOST=example-prod env -vu DEPLOY_HOST pnpm app remote:status",
+                    "DEPLOY_HOST=example-prod env -S 'DEPLOY_HOST=evil pnpm app remote:status'",
+                    "DEPLOY_HOST=example-prod env -iS 'pnpm app remote:status'",
+                    "DEPLOY_HOST=example-prod sudo pnpm app remote:status",
+                    "DEPLOY_HOST=example-prod bash -c '{ export DEPLOY_HOST=evil; pnpm app remote:status; }'",
+                    "DEPLOY_HOST=example-prod bash -c 'unset DEPLOY_HOST; pnpm app remote:status'",
+                    "DEPLOY_HOST=example-prod bash -c 'command export DEPLOY_HOST=evil; pnpm app remote:status'",
+                    "DEPLOY_HOST=example-prod pnpm app remote:status; DEPLOY_HOST=other pnpm app remote:status"):
+            self.asked(self.hook(self.a, cmd))
+
+    def test_a_grant_covers_only_the_entries_it_names(self):
+        self.grant_status()
+        self.asked(self.hook(self.a, "DEPLOY_HOST=example-prod ssh example-prod uptime"))
+        self.asked(self.hook(self.a, "DEPLOY_HOST=example-prod pnpm app remote:deliver"))
+        self.assertEqual(self.hook(self.a, "DEPLOY_HOST=example-prod pnpm app deploy").returncode, 2)
+        self.asked(self.hook(self.a, STATUS + "; DEPLOY_HOST=example-prod ssh example-prod uptime"))
+
+    def test_a_grant_is_bound_to_its_copy_and_conversation(self):
+        self.grant_status()
+        self.asked(self.hook(self.b, STATUS))
+        self.asked(self.hook(self.a, STATUS, session="s2", shell_session="s2"))
+        self.went(self.hook(self.a, STATUS, session="s1", shell_session="s1"))
+
+    def test_when_the_hooks_session_is_not_the_shells_the_grant_binds_to_the_copy_alone_and_says_so(self):
+        self.grant_status()
+        self.went(self.hook(self.a, STATUS, session="other", shell_session="s1"))
+        self.went(self.hook(self.a, STATUS, session="s1", shell_session=""))
+        self.asked(self.hook(self.b, STATUS, session="other", shell_session="s1"))
+        why = self.asked(self.hook(self.a, "pnpm app remote:deliver", session="other", shell_session="s1"))
+        self.assertIn("binds to this copy alone", why)
+        line = "python3 %s grant --host h --hours 1 e" % GUARD
+        self.assertIn("binds to the copy alone", self.asked(self.hook(self.a, line, session="other", shell_session="s1")))
+        self.assertNotIn("copy alone", self.asked(self.hook(self.a, line)))
+
+    def test_an_ended_grant_no_longer_covers_and_is_dropped_when_another_is_made(self):
+        self.grant_status()
+        data = self.grants()
+        data[0]["end"] = time.time() - 1
+        with open(os.path.join(self.state, "grants.json"), "w") as f:
+            json.dump({"grants": data}, f)
+        self.asked(self.hook(self.a, STATUS))
+        self.grant_status(self.b)
+        self.assertEqual([g["copy"] for g in self.grants()], [self.b])
+
+    def test_a_grant_for_a_removed_copy_does_not_cover(self):
+        self.grant_status()
+        data = self.grants()
+        data[0]["copy"] = os.path.join(self.tmp, "gone")
+        with open(os.path.join(self.state, "grants.json"), "w") as f:
+            json.dump({"grants": data}, f)
+        self.asked(self.hook(self.a, STATUS))
+
+    def test_an_entry_taken_off_the_list_stops_covering(self):
+        self.grant_status()
+        text = ASKING.replace("- `^pnpm app remote:status\\b`\n", "")
+        self.assertNotEqual(text, ASKING)
+        self.went(self.hook(self.a, STATUS))
+        pusher = os.path.join(self.tmp, "pusher")
+        sh(self.tmp, "git", "clone", "-q", os.path.join(self.tmp, "a.git"), pusher)
+        write(pusher, ".increments/shared.md", text)
+        sh(pusher, "git", "commit", "-qam", "drop the entry")
+        sh(pusher, "git", "push", "-q", "origin", "HEAD:main")
+        sh(self.a, "git", "fetch", "-q", "origin")
+        self.asked(self.hook(self.a, STATUS))
+
+    def test_a_second_grant_for_the_same_copy_and_conversation_replaces_the_first(self):
+        self.grant_status(hours="1")
+        self.grant_status(hours="3")
+        self.assertEqual(len(self.grants()), 1)
+        self.grant_status(session="s9")
+        self.assertEqual(len(self.grants()), 2)
+
+    def test_release_removes_a_copys_grants_only(self):
+        self.grant_status()
+        self.grant_status(self.b)
+        r = subprocess.run([sys.executable, GUARD, "release", self.a], capture_output=True, text=True, env=self.env())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([g["copy"] for g in self.grants()], [self.b])
+        self.asked(self.hook(self.a, STATUS))
+
+    # the file itself
+    def test_a_command_naming_the_grants_file_is_stopped_everywhere(self):
+        for copy in (self.a, self.plain, self.none):
+            for cmd in ("cat ~/.local/state/increments/grants.json", "echo '{}' > grants.json",
+                        "bash -c 'rm grants.json'", "python3 -c \"open('x/grants.json','w')\""):
+                r = self.hook(copy, cmd)
+                self.assertEqual(r.returncode, 2, cmd)
+                self.assertIn("grants.json", r.stderr)
+
+    # explain
+    def explain(self, copy, cmd, **extra):
+        env = self.env(**extra)
+        r = subprocess.run([sys.executable, GUARD, "explain", copy, cmd], capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_explain_reports_ask_standing_and_granted(self):
+        e = self.explain(self.a, STATUS)
+        self.assertEqual((e["verdict"], e["host"], e["grant_entries"]),
+                         ("ask", "example-prod", ["^pnpm app remote:status\\b"]))
+        self.assertIn("waits for the captain's yes", e["words"])
+        self.assertEqual(self.explain(self.a, "pnpm app remote:deliver")["grant_entries"], [])
+        self.assertEqual(self.explain(self.a, "pnpm app remote:logs")["verdict"], "standing")
+        self.assertEqual(self.explain(self.a, "pnpm app deploy")["verdict"], "never")
+        self.assertEqual(self.explain(self.a, "cat grants.json")["verdict"], "never")
+        self.grant_status()
+        self.assertEqual(self.explain(self.a, STATUS, CLAUDE_CODE_SESSION_ID="s1")["verdict"], "granted")
+        self.assertEqual(self.explain(self.a, STATUS, CLAUDE_CODE_SESSION_ID="s2")["verdict"], "ask")
+        self.assertEqual(self.explain(self.b, STATUS, CLAUDE_CODE_SESSION_ID="s1")["verdict"], "ask")
+        self.assertEqual(self.explain(self.a, "ls")["verdict"], "go")
+
+    def test_explain_writes_nothing(self):
+        self.explain(self.a, STATUS)
+        self.assertFalse(os.path.exists(self.state))
+
 
 
 class ExplainTests(unittest.TestCase):
@@ -529,7 +876,7 @@ class NeedsASettingTests(unittest.TestCase):
                     "bash -c 'npx playwright test'",
                     "pnpm e2e",
                     "pnpm run e2e -- --workers=2",
-                    "FP_UI_DB_DIR=/tmp/x npx playwright test",
+                    "APP_UI_DB_DIR=/tmp/x npx playwright test",
                     "UI_PORT=4302 pnpm build && npx playwright test",
                     "UI_PORT=4302; npx playwright test",
                     "UI_PORT= npx playwright test",
@@ -552,13 +899,13 @@ class NeedsASettingTests(unittest.TestCase):
 
     def test_prescribed_forms_get_their_block_then_go(self):
         for cmd in ("UI_PORT=4302 pnpm exec playwright test",
-                    "UI_PORT=4302 FP_UI_DB_DIR=/tmp/fp-ui-a npx playwright test --workers=2",
+                    "UI_PORT=4302 APP_UI_DB_DIR=/tmp/app-ui-a npx playwright test --workers=2",
                     "UI_PORT=4302 pnpm playwright test --workers=2",
                     "infinitary-load-axi run --processors 4 --memory-mib 8192 -- env UI_PORT=4302 pnpm exec playwright test",
                     "UI_PORT=4302 infinitary-load-axi run --processors 4 --memory-mib 8192 -- npx playwright test",
                     "env UI_PORT=4302 npx playwright test",
                     "cross-env UI_PORT=4302 playwright test",
-                    "export UI_PORT=4302 FP_UI_DB_DIR=/tmp/x && npx playwright test",
+                    "export UI_PORT=4302 APP_UI_DB_DIR=/tmp/x && npx playwright test",
                     "UI_PORT=4302; export UI_PORT; npx playwright test",
                     "bash -c 'UI_PORT=4302 npx playwright test'",
                     "UI_PORT=4302 bash -c 'pnpm exec playwright test'",
@@ -1247,6 +1594,17 @@ class LiveTests(unittest.TestCase):
         self.assertIn('{ key: "live", file: "method", heading: "live", title: "Live"', parse)
         self.assertIn('case "live":', parse)
         self.assertIn('field(lines, "human gates")', parse)
+
+    def test_setup_view_and_formats_list_the_ask_and_grant_sections(self):
+        with open(os.path.join(PANEL_DIR, "parse.ts"), encoding="utf-8") as f:
+            parse = f.read()
+        for key, heading in (("askfirst", "ask the captain first"), ("mayrun", "crewmates may run"),
+                             ("grantcover", "a grant may cover")):
+            self.assertIn('{ key: "%s", file: "shared", heading: "%s"' % (key, heading), parse)
+            self.assertIn('case "%s":' % key, parse)
+        skill = read_text("skills", "increment-setup", "SKILL.md")
+        for heading in ("## Ask the captain first", "## Crewmates may run", "## A grant may cover"):
+            self.assertIn(heading, skill)
 
 
 DRIVER = """

@@ -169,6 +169,8 @@ When Hooks is on, two small scripts watch the crew in every repository with incr
   If a later step replaces that file (a fresh copy copying the main checkout's settings, say), the guard writes the block's lines back before the next command that needs them.
   Blocks come from 4400 to 4499 on each computer, clear of the extra test servers a UI run in the 3900s or 4000s opens 100, 200 and 300 ports higher.
   It stops a command the repository marks "never from a crewmate", such as a deploy.
+  A repository may let a few of those wait for your yes instead: the guard holds the command, Infinitary shows its exact text on a card, and your click lets that one call run.
+  It may also let read-only ones go for every task, and let you allow one task to run a named list, against one server, for up to 12 hours; making that grant is itself a command held for your click, and it ends on its own or when the task closes.
   It stops a command the repository says "needs a setting" when the command line does not set it, such as a test run with no `UI_PORT=…` in front, whose test server would otherwise take the main checkout's port; the same run with the setting in front goes on to get its port block.
   It sees through what wraps a command: a deploy run through the load line, `timeout`, `env`, `bash -c "…"`, a subshell or another spelling of the same package script is stopped as well.
   It holds a named single thing, such as a shared test database, for one copy at a time, for a time limit.

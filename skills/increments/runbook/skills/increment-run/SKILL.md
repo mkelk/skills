@@ -99,7 +99,7 @@ Never merge; the merge card is the captain's.
 
 ## Rules
 
-- A command listed under `## Never from a crewmate` is not run; say so instead.
+- A command listed under `## Never from a crewmate` is not run; say so instead. If the repo also lists it under `## Ask the captain first`, the guard holds it and Infinitary raises a consent card with the exact command: wait for the captain's click, and never retry it another way if they say no.
 - A command listed under `## Needs a setting` runs only with that setting in front of it; when the guard stops it for that, run it again with the setting, as its words say.
 - A command that needs a port block is stopped once by the guard check and handed a block; that stop is not a refusal, so run the same command again. Register its release with the `infinitary-stops-axi add` line it prints.
 - Never touch other increments' or streams' files, ports or docs beyond what the plan names.
