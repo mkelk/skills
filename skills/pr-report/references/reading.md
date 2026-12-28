@@ -75,13 +75,25 @@ line, records `first.json` as it is, and only then opens `second.json`. Do not c
 
 ## The judgement
 
+This section is for a fresh agent. Read `check-plan.json`, the opened `first.json` and `second.json`, `facts.json` and
+`candidates.md` from the work folder, then the code at the recorded commits as needed. `check-plan.json` lists the
+functions, changed lines, rule-required ranges and checklist hits the check needs; use it before writing the judgement.
+Do not read later history or the separate bug review. Write the judgement and run
+`python3 <skill>/scripts/check.py <work folder>`; the check records `reading_line` in `judgement.json`. After the
+independent third reader finishes, resume this agent to run `python3 <skill>/scripts/page.py <work folder>` and fix a
+refusal without changing the readers' lists or measured facts. The parent replaces `<skill>` with this skill's folder
+before giving you this section.
+
 At most ten places in `judgement.json`. Every place in `first.json` and every finding in `second.json` ends up in a
 place (they share lines) or in `dropped` with a reason. A second finding whose range takes in no changed line shares
 none: keep it by its number in the place's `second` list, or drop it; the page names such a range under "Worth
 knowing". For a place whose lines did not change since `judgement.earlier-*.json`, copy its question and options word
 for word, so the person's answer is still theirs.
 
-Order places by what would most likely stop an approval. Each has a `kind`:
+Order places by what would most likely stop an approval. The check ranks those both readers named first, then faults,
+decisions and settled places, preserving their order within each rank. It puts the reading line at 24% of non-cleared
+changed server and web lines, at least 40 lines. A place holding rule-required lines stays above it. Other places past
+it fold under "If you have more time". Questions in that fold still count in the fixed verdict. Each has a `kind`:
 
 - `settled`: reading the code answers it. No test is run, so a test is never what settles it. Give the answer and its
   `proof`. No question. The person may doubt it.
@@ -112,9 +124,11 @@ effect in the label. For the docs question (`stale_docs`), open the docs lines `
 describe the old way; flag it when they do. A checklist item you flag belongs in the `checklist` list of the place that covers it; one that
 no place covers becomes a point of its own.
 
-Write every text by `references/writing.md`: whole sentences that start with who does what, the finding stated
-outright, and code names only after the plain words. Plain text only (backticks for code names). No other keys are
-accepted.
+Write for someone who has not read the change. State the finding first, in whole sentences that start with who does
+what. Explain each thing in everyday words before any code name; keep code names out of titles and questions. Name
+the specific case instead of using vague references. Ask one question the person can answer without more code. Give
+reasons that say what the lines do, not just the measurement. Keep each claim as strong as its evidence. Use plain
+text only (backticks for code names). No other keys are accepted.
 
 ```json
 {

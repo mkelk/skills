@@ -105,7 +105,7 @@ footer { border-top: 1px solid var(--line); margin-top: 48px; padding-top: 18px;
 <h1 style="margin-top:6px">pr-report</h1>
 <p class="lead">One page on a finished pull request: what to read closely, what to skim, and what can probably go unread, with a few questions only a person can answer. Made for teams where reviewing has become the bottleneck.</p>
 
-<p>Start with the finished report on a real change from the open-source project Ghost: <a href="example/ghost-34092-report.html"><b>open the Ghost report</b></a>. It is an earlier-version example, so it does not show the new bug review. It is one file; answer the points and watch the verdict move. The rest of this page explains how it was made and how to make one on your own code.</p>
+<p>Start with the finished report on a real change from the open-source project Ghost: <a href="example/ghost-34092-report.html"><b>open the Ghost report</b></a>. This earlier-version example does not show the batched bug review, reading line or name uses. It is one file; answer the points and watch the verdict move. The rest of this page explains how it was made and how to make one on your own code.</p>
 
 <div class="callout">
   <p><b>The shortest way to try it</b></p>
@@ -253,7 +253,7 @@ cd Ghost</code></pre>
 
 <section id="how">
 <h2>How it works</h2>
-<p>The diagram shows the original reading guide. A separate bug review also reads the changed code, and another reader tries to disprove its findings before the page lists them.</p>
+<p>The diagram shows the original reading guide. The current report ranks places and folds those past a reading line under “If you have more time”. A place with a rule-required line stays above it. A separate bug review reads changed server and web files in batches, and another reader tries to disprove its findings.</p>
 <figure aria-label="Five steps: measure, two independent readings, a check that refuses what does not hold, the page, and you">
   <div class="fig">
   <svg viewBox="0 0 750 150" role="img">
@@ -284,13 +284,13 @@ cd Ghost</code></pre>
 <tbody>
 <tr><td>The AI makes up a finding</td><td>Every statement links to a real line, and the check refuses the page when a link points at nothing. A statement it could not back says "no link to the code".</td></tr>
 <tr><td>One reader misses something</td><td>A second agent reads the same change without seeing the first list. It seals its own list, and only handing in the first list opens it, so neither list is written from the other. The page marks which points both raised and says whether the second list was sealed.</td></tr>
-<tr><td>The report misses a bug</td><td>A separate reader reviews every changed server and web function, then another tries to disprove each finding. The page lists likely bugs and names changed files the reading record did not open. The record shows an open, not understanding.</td></tr>
+<tr><td>The report misses a bug</td><td>Fresh readers review changed server and web files in batches. Another reader tries to disprove each finding. The page lists likely bugs, folds warnings found wrong with their reasons, and names files the records do not show as opened. A record shows an open, not understanding.</td></tr>
 <tr><td>A finding is a false alarm</td><td>After the judgement, a third agent gets only each probable fault and the code, and tries to prove it wrong. The page shows its verdict and reason beside the point. If it calls a fault wrong, the point stays and becomes one only a person decides; it never drops a point or lowers a line's reading. When the report has faults and no third reader looked, the page says so.</td></tr>
 <tr><td>The AI decides the verdict</td><td>It cannot. A fixed rule in the page turns your answers into the verdict. Claude cannot move a line to less reading than the rules give it.</td></tr>
 <tr><td>"Fine to approve unread" is wrong for my code</td><td>It is never said until a person has confirmed the setup on sample changes. Files no rule places are listed and never counted as unread.</td></tr>
 <tr><td>A pull request loosens the rules that judge it</td><td>The team's setup file is read as it was <em>before</em> the change, so a pull request is judged by the rules it started with, not the ones it brings. A change to the setup file is always a point of its own.</td></tr>
 <tr><td>A key or password is in the change</td><td>A fixed scan of the added lines finds common key formats, password assignments, private key blocks and committed <code>.env</code> files. The value is masked in the facts and on the page, each hit must be in a point that a person decides, and its file is never approved unread. It is a fixed pattern list, so it can miss a secret in an unusual shape and can flag a harmless one.</td></tr>
-<tr><td>A big new file is skimmed whole</td><td>A new code file with 200 or more added lines needs at least one point that covers its code, or the check refuses the page and names the file. Changed functions in every area need a point or their own reason, in web page code as well as server code. Places name function ranges. Comments, punctuation-only lines, C# attributes and plain C# properties are cleared.</td></tr>
+<tr><td>A big new file is skimmed whole</td><td>A new code file with 200 or more added lines needs at least one point that covers its code, or the check refuses the page and names the file. Changed functions in every area need a point or their own reason, in web page code as well as server code. Places name function ranges and list uses of changed names. Comments, punctuation-only lines, C# attributes and plain C# properties are cleared, except properties in request, response, DTO, model and filter classes or Models and Dtos folders.</td></tr>
 <tr><td>A sensitive pattern matches everything</td><td>When one sensitive area takes in more than half of the change's code lines, the report and the page warn that a word in its pattern may be the product's or company's name.</td></tr>
 <tr><td>The docs now describe the old way</td><td>The report lists names the change removed or renamed that a docs file still uses, and asks one question about them. It only finds names of a recognisable shape, such as <code>snake_case</code> or <code>camelCase</code>, so it is a prompt to look, not a proof that the docs are right.</td></tr>
 <tr><td>It leaks code</td><td>It reads git history only and sends nothing. The page contains code excerpts, so the setup says whether a report may leave the computer; by default it may not.</td></tr>

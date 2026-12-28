@@ -63,9 +63,9 @@ with it through `--config`, as the script prints.
    issues, read-only, with the key in `PR_REPORT_GITLAB_KEY` (kept in Secrets, never typed into the chat) or with
    `--gitlab-text <saved file>`: `references/gitlab.md`. It prints a line saying what it got. Without either, go on:
    the report says that it was made without GitLab text. Tell the person which it is. `--no-gitlab` reads none, for any test of the skill's own quality.
-2. Separate bug review. Follow `references/bug-review.md`: a fresh reader reads every changed function in server and
-   web page code, and a second fresh reader tries to disprove each finding. The file-opening record exposes files the
-   bug reader did not open. Keep this review separate from the readings below and from the verdict.
+2. Separate bug review. Follow `references/bug-review.md`: fresh readers each take one bounded batch of changed server
+   and web page files, then another fresh reader tries to disprove each finding. The file-opening records expose files
+   a batch reader did not open. Keep this review separate from the readings below and from the verdict.
 3. When `facts.py` has finished, start the second reader before you form your own list, so that the two are
    independent: a fresh agent that gets only the text under "The second reader" in `references/reading.md`, the work
    folder, the repository path and the path of `<skill>/scripts/readers.py`. It writes `second.json` and seals it with
@@ -75,14 +75,21 @@ with it through `--config`, as the script prints.
    replied yet, wait for it. If it replied without sealing, `open --unsealed` opens its list, and the page says that it
    was not sealed. The page is refused without `first.json`, with a `second.json` that `readers.py` did not open, and
    with either list changed since: `readers.py restore <work folder>` puts both back.
-5. Put the two lists together in `<work folder>/judgement.json`: "The judgement" in `references/reading.md`. Write
-   every text in it by `references/writing.md`.
+5. Run `python3 <skill>/scripts/check.py plan <work folder>` before writing the judgement. Start a fresh agent with
+   only the work folder, repository path and "The judgement" in `references/reading.md`; it puts the two lists together
+   in `judgement.json`, then runs `check.py <work folder>` to check it and record the reading line. It follows the
+   judgement section's plain-language rules.
 6. The third reader, when `judgement.json` has a `fault` place. `python3 <skill>/scripts/third.py <work folder>`, then
    a fresh agent that gets only the text under "The third reader" in `references/reading.md`, the work folder and the
    repository path. It writes `third.json`. Change `judgement.json` afterwards and the third reader must look again.
-7. Check and page. `python3 <skill>/scripts/page.py <work folder>`
+7. Resume the fresh judgement agent for the check and page: `python3 <skill>/scripts/page.py <work folder>`.
    If it is refused, fix `judgement.json` and run again; the refusal says what to write. Never edit `facts.json`, the
-   readers' lists, the scripts or the setup file to get past it.
+   readers' lists, the scripts or the setup file to get past it. Record the model's input, cache-write, cache-read and
+   output tokens for every reader, disproof, judgement and page stage in `<work folder>/stage-tokens.json`, from the
+   host's usage records. Use `{"stages": [{"stage": "first", "input": null, "cache_write": null,
+   "cache_read": null, "output": null}]}` as the shape, with one entry per stage or batch attempt. Replace nulls with
+   the host's actual non-negative counts. Keep null, not an estimate, for a count the host does not provide, and say
+   which counts are missing.
 8. Look at the page in a browser in light, in dark and at 390 pixels wide, and answer a few points to see the verdict
    change. If you have no browser, say that this was not done.
 9. Give the person the path of the HTML file and the line the script printed. When the report lists files that no

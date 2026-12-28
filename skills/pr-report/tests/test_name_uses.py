@@ -1,0 +1,64 @@
+"""The approved 1.7.0 plan lists uses of changed names outside changed lines."""
+import os
+import shutil
+import tempfile
+import unittest
+
+from test_report import SERVICE, OLD, NEW, change, judgement, measured, shop
+import check
+import names
+import page
+
+
+class ChangedNameUses(unittest.TestCase):
+    def test_place_links_whole_word_use_outside_the_change(self):
+        caller = "Bakery.Orders/OrderCounter.cs"
+        source = ("public class OrderCounter\n{\n    public void PlaceOrder()\n    {\n"
+                  "        desk.Reserve(3);\n        desk.ReserveExtra(1);\n    }\n}\n")
+        repo = change(self, {SERVICE: OLD, caller: source}, {SERVICE: NEW})
+        facts = measured(repo)
+        self.assertEqual(facts["name_uses"]["Reserve"], {
+            "count": 1, "uses": [{"path": caller, "line": 5}]})
+        model = check.build(facts, judgement(), repo.path, shop())
+        use = next(item for item in model["places"][0]["uses"] if item["name"] == "Reserve")
+        self.assertEqual(use["count"], 1)
+        self.assertEqual([(x["path"], x["line"]) for x in use["locations"]], [(caller, 5)])
+        work = tempfile.mkdtemp(prefix="report-name-uses-")
+        self.addCleanup(shutil.rmtree, work)
+        page.remember(model, work)
+        rendered = page.render(model)
+        self.assertIn("Used in", rendered)
+        self.assertIn("OrderCounter.cs:5", rendered)
+
+    def test_changed_request_properties_are_named_in_both_languages(self):
+        csharp = "Bakery.Core/OrderRequest.cs"
+        cs_before = "public class OrderRequest\n{\n    public string Name { get; set; }\n}\n"
+        cs_after = cs_before.replace("\n}\n", "\n    public bool Delivery { get; set; }\n}\n")
+        caller = "Bakery.Core/Checkout.cs"
+        caller_source = "public class Checkout\n{\n    public bool IsDelivery(OrderRequest request)\n    {\n        return request.Delivery;\n    }\n}\n"
+        repo = change(self, {csharp: cs_before, caller: caller_source}, {csharp: cs_after})
+        found = measured(repo)
+        self.assertIn("Delivery", {x["name"] for x in found["changed_names"]})
+        self.assertEqual(found["name_uses"]["Delivery"]["uses"], [{"path": caller, "line": 5}])
+
+        ts = "web/order.ts"
+        ts_before = "export interface OrderResponse {\n  total: number;\n}\n"
+        ts_after = ts_before.replace("\n}", "\n  deliveryFee: number;\n}")
+        view = "web/summary.ts"
+        view_source = "export function summary(order: OrderResponse) {\n  return order.deliveryFee;\n}\n"
+        repo = change(self, {ts: ts_before, view: view_source}, {ts: ts_after})
+        found = measured(repo)
+        self.assertIn("deliveryFee", {x["name"] for x in found["changed_names"]})
+        self.assertEqual(found["name_uses"]["deliveryFee"]["uses"], [{"path": view, "line": 2}])
+
+    def test_short_and_frequently_used_names_get_counts_only(self):
+        source = os.path.join(os.path.dirname(__file__), "test_report.py")
+        with open(source, encoding="utf-8") as f:
+            real_code = f.read()
+        repo = change(self, {SERVICE: OLD, "server/report_tests.py": real_code}, {SERVICE: NEW})
+        facts = measured(repo)
+        found = names.search(repo.path, facts["change"]["head"], shop(), facts["files"], ["git", "self"])
+        self.assertGreater(found["git"]["count"], 0)
+        self.assertEqual(found["git"]["uses"], [])
+        self.assertGreater(found["self"]["count"], 30)
+        self.assertEqual(found["self"]["uses"], [])

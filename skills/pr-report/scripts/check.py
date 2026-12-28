@@ -6,7 +6,7 @@ Judgement may only move lines to closer reading or raise a radar level.
 
 usage: check.py <work folder with facts.json and judgement.json>
 """
-import difflib, hashlib, json, os, re, sys
+import difflib, hashlib, json, os, re, sys, tempfile
 from common import git, blob, expand, ranges, bucket
 from facts import measure, changed_files
 import hosts, keys, setupfile, bug_review
@@ -318,13 +318,14 @@ def third_verdicts(third, places):
     return got
 
 
-def build(facts, judgement, repo, rules, first=None, second=None, third=None, bug=None, disproof=None, bug_reads=None):
+def build(facts, judgement, repo, rules, first=None, second=None, third=None, bug=None, disproof=None, bug_reads=None,
+          bug_scope=None):
     files = {f["path"]: f for f in facts["files"]}
     change = facts["change"]
     host, DIRECTIONS = hosts.host(rules), directions(rules)
     ids = [a["id"] for a in rules["sensitive"]]
     shape(judgement, ("title", "summary", "places", "skim", "radar", "proof", "release", "asked",
-                      "notes", "checklist", "parts", "arrows", "skim_reasons", "dropped", "walk", "terms"), "judgement",
+                      "notes", "checklist", "parts", "arrows", "skim_reasons", "dropped", "walk", "terms", "reading_line"), "judgement",
           ("title", "summary", "places", "asked", "parts", "walk"))
     links, peek = [], {}
     def real(sha, path, start, end, where):
@@ -421,7 +422,8 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
         ticked = p.get("checklist", [])
         if any(c not in item_ids for c in ticked):
             raise Refused("%s names a checklist item that does not exist" % where)
-        out_places.append({"title": text(p["title"], where + " title", 140), "kind": kind, "question": question,
+        out_places.append({"source_index": i, "rank_kind": kind, "title": text(p["title"], where + " title", 140),
+                           "kind": kind, "question": question,
                            "options": options, "text": text(p["text"], where + " text", 600),
                            "answer": text(p["answer"], where + " answer", 600),
                            "proof": proofs_of(p.get("proof"), where, real, facts, files, required=kind != "decide"),
@@ -495,6 +497,18 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
                 p["code"].append({"path": r["path"], "rows": rows})
             shown |= {(r["path"], side, row[side]) for row in rows for side in ("old", "new") if row[side]}
         mine = p.pop("all_lines")
+        named = set()
+        for item in facts.get("changed_names", []):
+            lines = {(item["path"], side, n) for side in ("old", "new") for n in expand(item[side])}
+            if mine & lines:
+                named.add(item["name"])
+        p["uses"] = []
+        for name in sorted(named):
+            item = facts["name_uses"][name]
+            locations = [{"path": use["path"], "line": use["line"],
+                          "url": real(change["head"], use["path"], use["line"], use["line"], "name use")}
+                         for use in item["uses"]]
+            p["uses"].append({"name": name, "count": item["count"], "locations": locations})
         p["shown"], p["covered"] = len(mine & shown), len(mine)
         p["outside"] = len(mine & direct)
         p["keys"] = len(mine & secret_lines)
@@ -556,7 +570,39 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
         a = any(p["mine"] & lines for _, _, lines, _ in firsts or [])
         b = bool(p["second"])
         p["found"] = None if seconds is None or firsts is None else "both" if a and b else "second" if b else "first"
+    kind_order = {"fault": 0, "decide": 1, "settled": 2}
+    out_places.sort(key=lambda p: (p["found"] != "both", kind_order[p["rank_kind"]]))
+    eligible = {line for line in every - spaced - cleared if files[line[0]]["bucket"] in ("backend", "frontend")}
+    limit = max(40, len(eligible) * 24 // 100)
+    spent, above, crossed, ranked = set(), set(), False, []
+    large_uncovered = {f["path"] for f in facts["files"] if f["status"] == "A" and
+                       f["bucket"] in ("backend", "frontend") and not f["proven"] and f["added_n"] >= NEW_FILE_LINES}
+    checklist_values = judgement.get("checklist", {})
+    flagged = ({key for key, value in checklist_values.items() if isinstance(value, dict) and value.get("flag")}
+               if isinstance(checklist_values, dict) else set())
+    for p in out_places:
+        lines = p["mine"] & eligible
+        required_large = {path for path, _, _ in p["mine"]} & large_uncovered
+        required = bool(p["mine"] & floor or required_large or set(p["checklist"]) & flagged)
+        large_uncovered -= required_large
+        fits = len(spent | lines) <= limit
+        p["below_line"] = not required and (crossed or not fits)
+        if p["below_line"]:
+            crossed = True
+        else:
+            spent |= lines
+            above |= p["mine"]
+        grouped = {}
+        for path, side, number in lines:
+            grouped.setdefault((path, side), set()).add(number)
+        ranked.append({"place": p["source_index"], "required": required, "above": not p["below_line"],
+                       "lines": [{"path": path, "side": side, "ranges": ranges(numbers)}
+                                 for (path, side), numbers in sorted(grouped.items())]})
         del p["mine"]
+    for line in close - above:
+        group[line] = "skim"
+    reading_line = {"share": 0.24, "minimum": 40, "eligible": len(eligible), "limit": limit,
+                    "above_lines": len(spent), "places": ranked}
 
     proof = None
     if judgement.get("proof"):
@@ -827,8 +873,9 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
         raise Refused("bug-reads.json must be an object")
     reads = bug_reads or {}
     unread_bug = sorted(f["path"] for f in facts["files"]
-                        if reads.get(f["path"]) != change["base" if f["status"] == "D" else "head"])
-    findings = []
+                        if (bug_scope is None or f["path"] in bug_scope) and
+                        reads.get(f["path"]) != change["base" if f["status"] == "D" else "head"])
+    findings, disproved = [], []
     if bug is not None:
         shape(bug, ("findings",), "bug review", ("findings",))
         if not isinstance(bug["findings"], list):
@@ -865,17 +912,16 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
                    "function": text(item["function"], "bug finding function", 160),
                    "what": text(item["what_goes_wrong"], "bug finding", 600), "seriousness": item["seriousness"],
                    "verdict": verdict["verdict"], "reason": verdict["reason"]}
-            if verdict["verdict"] != "wrong":
-                findings.append(row)
+            (disproved if verdict["verdict"] == "wrong" else findings).append(row)
         if seen != set(checks):
             raise Refused("bug disproof names a finding that is not in the review")
     return {
-        "bug_review_ran": bug is not None, "bug_findings": findings, "bug_unread": unread_bug,
+        "bug_review_ran": bug is not None, "bug_findings": findings, "bug_disproved": disproved, "bug_unread": unread_bug,
         "change": change, "totals": {"lines": total, "files": len(files)}, "counts": counts, "whole": whole,
         "untested": facts["radar"]["proof"]["level"] == "high",
         "small": small, "title": text(judgement["title"], "title", 160),
         "summary": text(judgement["summary"], "summary", 500),
-        "places": out_places,
+        "places": out_places, "reading_line": reading_line,
         "radar": radar, "proof": proof, "release": release, "asked": asked, "unread": unread, "checklist": checklist,
         "notes": notes, "programs": facts["programs"], "database": facts["database"], "history": facts["history"],
         "last_day": facts["last_day"], "removed_tests": facts["removed_tests"],
@@ -927,9 +973,27 @@ def checked(work):
         bug = read("bug-review.json") if os.path.exists(os.path.join(work, "bug-review.json")) else None
         disproof = read("bug-disproof.json") if os.path.exists(os.path.join(work, "bug-disproof.json")) else None
         bug_reads = read("bug-reads.json") if os.path.exists(os.path.join(work, "bug-reads.json")) else None
-        model = build(facts, judgement, stored["repo"], rules, first, second, third, bug, disproof, bug_reads)
+        bug_scope = None
+        if os.path.exists(os.path.join(work, "bug-batches.json")):
+            bug_reads = dict(bug_reads or {})
+            listing = read("bug-batches.json")
+            bug_scope = {f["path"] for batch in listing["batches"] for f in batch["files"]}
+            for path in bug_review.unfinished_files(work):
+                bug_reads.pop(path, None)
+        model = build(facts, judgement, stored["repo"], rules, first, second, third, bug, disproof, bug_reads, bug_scope)
     except (KeyError, TypeError, AttributeError, ValueError, IndexError, re.error) as e:
         raise Refused("judgement.json has the wrong shape near %s" % e)
+    if judgement.get("reading_line") != model["reading_line"]:
+        judgement["reading_line"] = model["reading_line"]
+        fd, path = tempfile.mkstemp(prefix=".judgement-", dir=work, text=True)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(judgement, f, indent=2, ensure_ascii=False)
+                f.write("\n")
+            os.replace(path, os.path.join(work, "judgement.json"))
+        finally:
+            if os.path.exists(path):
+                os.unlink(path)
     model["second_sealed"] = sealed
     return model
 
@@ -963,7 +1027,42 @@ def reading_order(work, read):
     return bool(readings["second"].get("sealed_by_reader"))
 
 
+def plan(work):
+    with open(os.path.join(work, "facts.json"), encoding="utf-8") as f:
+        stored = json.load(f)
+    _, facts = measure(stored["repo"], stored["target"], stored.get("config"), stored.get("ends"))
+    if (facts["change"]["base"], facts["change"]["head"]) != (stored["change"]["base"], stored["change"]["head"]):
+        raise Refused("the change has moved since facts.py ran; run facts.py and read the change again")
+    required = []
+    for f in facts["files"]:
+        if f["bucket"] == "migration":
+            for side, key, spacing in (("new", "added", "spacing_new"), ("old", "removed", "spacing_old")):
+                required.append({"path": f["path"], "side": side, "ranges": ranges(expand(f[key]) - expand(f[spacing]))})
+    required.extend({"path": c["path"], "side": "old", "ranges": [[c["line"], c["line"]]]}
+                    for c in facts["removed_conditions"] if c["bucket"] == "backend" and c["areas"])
+    required.extend({"path": h["path"], "side": "new", "ranges": [[h["line"], h["line"]]]} for h in facts["keys"])
+    result = {"base": facts["change"]["base"], "head": facts["change"]["head"], "functions": facts["pieces"],
+              "files": [{k: f[k] for k in ("path", "old_path", "status", "bucket", "areas", "added", "removed",
+                                           "added_n", "removed_n", "proven", "key_lines", "hidden", "spacing_new",
+                                           "spacing_old", "mechanical_new", "mechanical_old", "declaration_new", "declaration_old")}
+                        for f in facts["files"]], "required": required,
+              "large_new_files": [f["path"] for f in facts["files"] if f["status"] == "A" and
+                                  f["bucket"] in ("backend", "frontend") and not f["proven"] and f["added_n"] >= NEW_FILE_LINES],
+              "checklist_hits": facts["checklist_hits"], "warnings": facts["warnings"]}
+    with open(os.path.join(work, "check-plan.json"), "w", encoding="utf-8") as f:
+        json.dump(result, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    print("Planned %d files, %d functions and %d required ranges." %
+          (len(result["files"]), len(result["functions"]), len(result["required"])))
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "plan":
+        try:
+            plan(sys.argv[2])
+        except (OSError, ValueError, KeyError, TypeError, Refused) as e:
+            raise SystemExit("Refused: %s" % e)
+        return
     if len(sys.argv) != 2:
         raise SystemExit(__doc__)
     try:

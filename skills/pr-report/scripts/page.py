@@ -253,7 +253,8 @@ def points(m):
             a(x["url"], x["label"]) for x in p["links"])
         out.append({"id": "p%d" % p["id"], "fp": p["fingerprint"], "exact": p["exact"], "title": p["title"], "tags": p["tags"],
                     "meta": meta, "text": p["text"], "answer": p["answer"], "proof": p["proof"], "warn": notes,
-                    "question": p["question"], "options": p["options"], "detail": detail, "show": "Show the lines"})
+                    "question": p["question"], "options": p["options"], "detail": detail, "show": "Show the lines",
+                    "uses": p.get("uses", []), "below_line": p.get("below_line", False)})
     version = m["change"]["head"][:16]
     for x in m["checklist"]:
         if x["flag"] and not x["places"]:
@@ -310,21 +311,33 @@ def points(m):
     return out
 
 
-def point_html(number, x):
+def used_in(items):
+    if not items:
+        return ""
+    rows = []
+    for item in items:
+        links = " · ".join(a(loc["url"], "%s:%d" % (loc["path"], loc["line"])) for loc in item["locations"])
+        rows.append('<li><code>%s</code>: %s%s</li>' % (e(item["name"]), plural(item["count"], "use"),
+                                                       " · " + links if links else ""))
+    return '<div><h4>Used in</h4><ul>%s</ul></div>' % "".join(rows)
+
+
+def point_html(number, x, optional=False):
     tags = "".join('<span class="tag">%s</span>' % e(v) for v in x["tags"])
     claude = ""
     if x["answer"]:
         claude = '<p class="claude"><b>What Claude found:</b> %s %s</p>' % (t(x["answer"]), backed(x["proof"]))
-    return ('<article class="pt" id="%s" data-fp="%s" data-title="%s"><div class="k">Point %d · %s</div>'
+    nav = ('<div class="nav"><button type="button" data-step="-1">Back</button>'
+           '<button type="button" data-step="1">Next point</button></div>') if not optional else ""
+    return ('<article class="pt%s" id="%s" data-fp="%s" data-title="%s"><div class="k">Point %d · %s</div>'
             '<h3>%s</h3>%s<p>%s%s</p>%s%s%s<p class="q">%s</p>%s'
             '<label class="notelab">Note (optional)<textarea class="memo" rows="2"></textarea></label>'
-            '<p class="state" aria-live="polite"></p><div class="nav"><button type="button" data-step="-1">Back</button>'
-            '<button type="button" data-step="1">Next point</button></div></article>') % (
-        e(x["id"]), e(x["fp"]), e(x["title"]), number, " · ".join(hint(*v) for v in x["meta"]), t(x["title"]),
+            '<p class="state" aria-live="polite"></p>%s</article>') % (
+        ' extra' if optional else '', e(x["id"]), e(x["fp"]), e(x["title"]), number, " · ".join(hint(*v) for v in x["meta"]), t(x["title"]),
         '<div class="tags">%s</div>' % tags if tags else "", t(x["text"]),
         "" if x["answer"] or x["id"] in ("look", "outside", "tests") else " " + backed(x["proof"]), claude,
-        "".join('<p class="warn">%s</p>' % e(w) for w in x["warn"]),
-        fold(x["show"], x["detail"]) if x["detail"] else "", t(x["question"]), answers(x["id"], x["options"]))
+        used_in(x.get("uses", [])) + "".join('<p class="warn">%s</p>' % e(w) for w in x["warn"]),
+        fold(x["show"], x["detail"]) if x["detail"] else "", t(x["question"]), answers(x["id"], x["options"]), nav)
 
 
 # ---------- drawings ----------
@@ -634,8 +647,24 @@ def reading_minutes(close_lines, asked):
                 for x in asked)
     return max(1, math.ceil(close_lines / LINES_PER_MINUTE + count / WORDS_PER_MINUTE))
 
+def settled_html(p, m, optional=False):
+    detail = "".join(code_view(b, m["files"]) for b in p["code"]) + cut_note(p) + '<p class="links">%s</p>' % " · ".join(
+        a(x["url"], x["label"]) for x in p["links"])
+    return ('<li class="st%s" id="p%d" data-fp="%s" data-title="%s"><h3>%s</h3><p class="meta">%s</p><p>%s</p>'
+            '<p class="claude"><b>Claude\'s answer:</b> %s %s</p>%s'
+            '<p class="state" aria-live="polite"></p><label class="doubt">'
+            '<input type="checkbox" name="doubt-p%d"> I doubt this, keep it open</label></li>'
+            % (' extra' if optional else '', p["id"], e(p["fingerprint"]), e(p["title"]), t(p["title"]),
+               " · ".join(e(v) for v in [plural(p["covered"], "line")] + ([FOUND[p["found"]]] if p["found"] else [])
+                          + ([p["since"]] if p["since"] else [])),
+               t(p["text"]), t(p["answer"]), backed(p["proof"]),
+               fold("Show the lines", detail) + used_in(p.get("uses", [])), p["id"]))
+
+
 def body(m):
-    asked = points(m)
+    all_asked = points(m)
+    asked = [p for p in all_asked if not p.get("below_line")]
+    extra_asked = [p for p in all_asked if p.get("below_line")]
     # Boxes on the map carry the numbers the developer sees; a settled place has no number there.
     numbers = m["numbers"]
     position = {x["id"]: i for i, x in enumerate(asked)}
@@ -670,7 +699,12 @@ def body(m):
               " <b>No third reader tried to prove the likely faults wrong.</b>" if m["faults"] and not m["third_ran"] else "",
               "" if m["report_may_leave"] else " This page holds code. The setup for this repository says the page stays on this computer.")]
 
-    settled = [p for p in m["places"] if p["kind"] == "settled"]
+    line = m["reading_line"]
+    out.append('<p class="note">The reading line allows %s from %s non-cleared changed server and web lines. '
+               'Places with rule-required lines stay above it, even when they take the total past the line.</p>' %
+               (plural(line["limit"], "line"), n(line["eligible"])))
+    settled = [p for p in m["places"] if p["kind"] == "settled" and not p["below_line"]]
+    extra_settled = [p for p in m["places"] if p["kind"] == "settled" and p["below_line"]]
     strip = "".join('<button type="button" data-go="%d" data-n="%d" aria-label="Point %d: %s"%s><b>%d</b><span>%s</span></button>'
                     % (i, numbers[x["id"]], numbers[x["id"]], e(x["title"]),
                        hover("Point %d: %s" % (numbers[x["id"]], x["title"])), numbers[x["id"]], e(x["title"]))
@@ -681,8 +715,8 @@ def body(m):
                '<div class="strip" role="group" aria-label="The points">%s</div>'
                '<p class="meta" id="minutes">%s</p><p class="meta">%s</p>%s<noscript><p class="warn">This page needs JavaScript to work out the verdict. Every point is shown below.</p></noscript></div>'
                % (e(m["repo_name"]), e(name), e(c["head"][:10]), hover("A fixed rule works this out from your answers: anything to fix gives Do not approve yet, "
-                                            "every point settled gives You can approve."), plural(len(asked), "point"), strip,
-                  "About %s to read closely: %s and the words of the points, at %d lines and %d words a minute. "
+                                            "every point settled gives You can approve."), plural(len(all_asked), "point"), strip,
+                  "About %s to read closely: %s and the words of the points above the line, at %d lines and %d words a minute. "
                   "This is a time, not a risk." % (plural(reading_minutes(counts["close"], asked), "minute"),
                                                     plural(counts["close"], "line"), LINES_PER_MINUTE, WORDS_PER_MINUTE),
                   "Claude answered %s itself, with proof. %s listed under the points." % (plural(len(settled), "more question"),
@@ -708,6 +742,15 @@ def body(m):
                          e(state), e(finding["reason"]), ""))
         out.append('<section><h2>Likely bugs</h2><p class="sub">A separate reader looked for bugs, then another tried to disprove each finding. These findings do not change the verdict.</p>%s</section>' %
                    ('<ul class="settled">%s</ul>' % "".join(rows) if rows else '<p>The review found no likely bugs that survived disproof.</p>'))
+        if m["bug_disproved"]:
+            rows = []
+            for finding in m["bug_disproved"]:
+                label = "%s:%d–%d%s" % (finding["path"], finding["start"], finding["end"],
+                                           " before" if finding["side"] == "old" else "")
+                rows.append('<li><h3>%s</h3><p>%s</p><p>%s</p><p>The disproof reader found this wrong: %s</p></li>' %
+                            (e(finding["function"]), t(finding["what"]), a(finding["url"], label), e(finding["reason"])))
+            out.append('<details><summary>Warnings the disproof reader found wrong (%d)</summary><ul class="settled">%s</ul></details>' %
+                       (len(rows), "".join(rows)))
     if m["bug_unread"]:
         out.append('<section><h3>Files not opened for the bug review</h3><p>The file-reading record does not show these changed files. The bug review may be incomplete.</p><ul>%s</ul></section>' %
                    "".join('<li><code>%s</code></li>' % e(path) for path in m["bug_unread"]))
@@ -722,21 +765,16 @@ def body(m):
                '<button type="button" id="reset">Start over</button></section></div></div>' % (e(c["head"][:10]), stays))
 
     if settled:
-        rows = []
-        for p in settled:
-            detail = "".join(code_view(b, m["files"]) for b in p["code"]) + cut_note(p) + '<p class="links">%s</p>' % " · ".join(
-                a(x["url"], x["label"]) for x in p["links"])
-            rows.append('<li class="st" id="p%d" data-fp="%s" data-title="%s"><h3>%s</h3><p class="meta">%s</p><p>%s</p>'
-                        '<p class="claude"><b>Claude\'s answer:</b> %s %s</p>%s'
-                        '<p class="state" aria-live="polite"></p><label class="doubt">'
-                        '<input type="checkbox" name="doubt-p%d"> I doubt this, keep it open</label></li>'
-                        % (p["id"], e(p["fingerprint"]), e(p["title"]), t(p["title"]),
-                           " · ".join(e(v) for v in [plural(p["covered"], "line")] + ([FOUND[p["found"]]] if p["found"] else [])
-                                      + ([p["since"]] if p["since"] else [])),
-                           t(p["text"]), t(p["answer"]), backed(p["proof"]), fold("Show the lines", detail),
-                           p["id"]))
         out.append('<section><h2>Settled by Claude, with proof</h2><p class="sub">These do not hold back the approval unless you '
-                   'doubt one. Each proof is a link to the lines. Claude ran no tests.</p><ul class="settled">%s</ul></section>' % "".join(rows))
+                   'doubt one. Each proof is a link to the lines. Claude ran no tests.</p><ul class="settled">%s</ul></section>' %
+                   "".join(settled_html(p, m) for p in settled))
+    if extra_asked or extra_settled:
+        extra = ('<p>These places are past the reading line. Questions here still need your answer for the verdict. '
+                 'An answer that says to fix something still stops approval.</p>' +
+                 "".join(point_html(numbers[p["id"]], p, optional=True) for p in extra_asked) +
+                 ('<ul class="settled">%s</ul>' % "".join(settled_html(p, m, optional=True) for p in extra_settled)
+                  if extra_settled else ""))
+        out.append(fold("If you have more time", extra))
 
     level_tip = "A script measured this from the change. Claude may raise a level but never lower it."
     short = dict(SHORT, **{x["id"]: x["id"].capitalize() for x in m["areas"]})
