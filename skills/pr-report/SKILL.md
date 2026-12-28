@@ -65,7 +65,8 @@ with it through `--config`, as the script prints.
    the report says that it was made without GitLab text. Tell the person which it is. `--no-gitlab` reads none, for any test of the skill's own quality.
 2. Separate bug review. Follow `references/bug-review.md`: fresh readers each take one bounded batch of changed server
    and web page files, then another fresh reader tries to disprove each finding. The file-opening records expose files
-   a batch reader did not open. Keep this review separate from the readings below and from the verdict.
+   a batch reader did not open. Only the assigned reader runs batch reads and writes its findings; the coordinator never
+   substitutes reads or findings and sends every refused batch to retry. Keep this review separate from the readings below and from the verdict.
 3. When `facts.py` has finished, start the second reader before you form your own list, so that the two are
    independent: a fresh agent that gets only the text under "The second reader" in `references/reading.md`, the work
    folder, the repository path and the path of `<skill>/scripts/readers.py`. It writes `second.json` and seals it with
@@ -75,14 +76,14 @@ with it through `--config`, as the script prints.
    replied yet, wait for it. If it replied without sealing, `open --unsealed` opens its list, and the page says that it
    was not sealed. The page is refused without `first.json`, with a `second.json` that `readers.py` did not open, and
    with either list changed since: `readers.py restore <work folder>` puts both back.
-5. Run `python3 <skill>/scripts/check.py plan <work folder>` before writing the judgement. Start a fresh agent with
+5. Wait until `bug-disproof.json` is written. Run `python3 <skill>/scripts/check.py plan <work folder>` before writing the judgement. Start a fresh agent with
    only the work folder, repository path and "The judgement" in `references/reading.md`; it puts the two lists together
    in `judgement.json`, then runs `check.py <work folder>` to check it and record the reading line. It follows the
-   judgement section and `references/writing.md`.
+   judgement section and `references/writing.md`. If there is no fault place, it runs `page.py` itself.
 6. The third reader, when `judgement.json` has a `fault` place. `python3 <skill>/scripts/third.py <work folder>`, then
    a fresh agent that gets only the text under "The third reader" in `references/reading.md`, the work folder and the
    repository path. It writes `third.json`. Change `judgement.json` afterwards and the third reader must look again.
-7. Resume the fresh judgement agent for the check and page: `python3 <skill>/scripts/page.py <work folder>`.
+7. If there is a fault place, resume the judgement agent after the third reader to run `python3 <skill>/scripts/page.py <work folder>`. If the host cannot resume it, start a fresh agent with the same judgement section and inputs plus `third.json` to run the page and fix refusals. The coordinator never runs the page itself.
    If it is refused, fix `judgement.json` and run again; the refusal says what to write. Never edit `facts.json`, the
    readers' lists, the scripts or the setup file to get past it. Record the model's input, cache-write, cache-read and
    output tokens for every reader, disproof, judgement and page stage in `<work folder>/stage-tokens.json`, from the

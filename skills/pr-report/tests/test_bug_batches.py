@@ -91,6 +91,35 @@ class BugBatches(unittest.TestCase):
         self.assertEqual([len(b["files"]) for b in planned], [20, 1])
         self.assertEqual([b["changed_lines"] for b in planned], [20, 1])
 
+    def test_long_file_is_recorded_only_after_its_ordered_parts(self):
+        # The approved review choice requires complete 300-line parts before an opening counts.
+        source_path = os.path.join(os.path.dirname(__file__), "..", "scripts", "facts.py")
+        with open(source_path, encoding="utf-8") as source:
+            text = source.read()
+        lines = text.splitlines()
+        self.assertGreater(len(lines), 600)
+        path = "server/facts.py"
+        repo = change(self, {}, {path: text})
+        measured_facts = measured(repo)
+        measured_facts["repo"] = repo.path
+        bug_review.save(self.work, "facts.json", measured_facts)
+        bug_review.batches(self.work)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            with self.assertRaisesRegex(ValueError, "preceding parts"):
+                bug_review.read_file(self.work, path, batch=1, part=2)
+            bug_review.read_file(self.work, path, batch=1, part=1)
+        self.assertIn("Part 1 of", output.getvalue())
+        self.assertEqual(bug_review.missing_batch_files(self.work, 1), [path])
+        with contextlib.redirect_stdout(io.StringIO()):
+            bug_review.retry(self.work, 1)
+            with self.assertRaisesRegex(ValueError, "preceding parts"):
+                bug_review.read_file(self.work, path, batch=1, part=2)
+            bug_review.read_file(self.work, path, batch=1, part=1)
+            for part in range(2, (len(lines) + 299) // 300 + 1):
+                bug_review.read_file(self.work, path, batch=1, part=part)
+        self.assertEqual(bug_review.missing_batch_files(self.work, 1), [])
+
     def test_batch_refuses_global_read_until_its_own_reader_opens_file(self):
         planned = bug_review.batches(self.work)
         self.assertEqual(len(planned), 1)
@@ -125,7 +154,7 @@ class BugBatches(unittest.TestCase):
         bug_review.batches(self.work)
         with contextlib.redirect_stdout(io.StringIO()):
             bug_review.read_file(self.work, SERVICE, batch=1)
-        with self.assertRaisesRegex(ValueError, r"bug-batch-1\.json cannot be read"):
+        with self.assertRaisesRegex(ValueError, "Batch 1 has no findings file; run retry"):
             bug_review.done(self.work, 1)
         with contextlib.redirect_stdout(io.StringIO()):
             bug_review.retry(self.work, 1)
@@ -153,10 +182,12 @@ class BugBatches(unittest.TestCase):
                    "what_goes_wrong": "The report can leave a changed line uncounted.", "seriousness": 2}
         bug_review.save(self.work, "bug-batch-1.json", {"findings": [finding]})
         with contextlib.redirect_stdout(io.StringIO()):
-            bug_review.read_file(self.work, path, batch=1)
-            bug_review.read_file(self.work, path, batch=2)
+            for part in range(1, (len("\n".join(source).splitlines()) + 299) // 300 + 1):
+                bug_review.read_file(self.work, path, batch=1, part=part)
+                bug_review.read_file(self.work, path, batch=2, part=part)
             bug_review.retry(self.work, 2)
-            bug_review.read_file(self.work, path, batch=2)
+            for part in range(1, (len("\n".join(source).splitlines()) + 299) // 300 + 1):
+                bug_review.read_file(self.work, path, batch=2, part=part)
             bug_review.finish(self.work)
         self.assertEqual([x["id"] for x in bug_review.load(self.work, "bug-review.json")["findings"]], ["B1-1-F01"])
         self.assertEqual(bug_review.unfinished_files(self.work), [path])

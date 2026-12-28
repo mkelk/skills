@@ -80,8 +80,9 @@ This section is for a fresh agent. Read `check-plan.json`, the opened `first.jso
 functions, changed lines, rule-required ranges and checklist hits the check needs; use it before writing the judgement.
 Do not read later history or the separate bug review. Write the judgement and run
 `python3 <skill>/scripts/check.py <work folder>`; the check records `reading_line` in `judgement.json`. After the
-independent third reader finishes, resume this agent to run `python3 <skill>/scripts/page.py <work folder>` and fix a
-refusal without changing the readers' lists or measured facts. The parent replaces `<skill>` with this skill's folder
+judgement has no fault place, run `python3 <skill>/scripts/page.py <work folder>` yourself. Otherwise, after the
+independent third reader finishes, resume this agent, or start a fresh agent with the same inputs and `third.json` if
+resuming is unavailable, to run the page. Fix a refusal without changing the readers' lists or measured facts. The parent replaces `<skill>` with this skill's folder
 before giving you this section.
 
 At most ten places in `judgement.json`. Every place in `first.json` and every finding in `second.json` ends up in a

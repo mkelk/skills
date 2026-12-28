@@ -67,7 +67,7 @@ def stamp(finding):
     return hashlib.sha256(json.dumps(finding, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def read_file(work, path, before=False, batch=None):
+def read_file(work, path, before=False, batch=None, part=1):
     if batch is not None:
         entry = get_batch(work, batch)
         if path not in [f["path"] for f in entry["files"]]:
@@ -89,11 +89,27 @@ def read_file(work, path, before=False, batch=None):
     rendered = [keys.hide(source, line) for line in lines]
     rendered = [keys.HIDDEN if n in hits and rendered[n-1] == line else rendered[n-1]
                 for n, line in enumerate(lines, 1)]
-    for number, line in enumerate(rendered, 1):
-        print("%d: %s" % (number, line))
-    sys.stdout.flush()
+    total = max(1, (len(rendered) + 299) // 300)
+    if not 1 <= part <= total:
+        raise ValueError("Part must be between 1 and %d." % total)
+    key = json.dumps([batch, path, side, sha])
+    parts_name = "bug-read-parts.json"
+    with read_lock(work):
+        try:
+            parts = load(work, parts_name)
+        except FileNotFoundError:
+            parts = {}
+        if part > 1 and parts.get(key) != part - 1:
+            raise ValueError("Read the preceding parts in order first.")
+        start = (part - 1) * 300
+        for number, line in enumerate(rendered[start:start + 300], start + 1):
+            print("%d: %s" % (number, line))
+        print("Part %d of %d; %d parts remain." % (part, total, total - part))
+        sys.stdout.flush()
+        parts[key] = part
+        save(work, parts_name, parts)
     # A broken output pipe must not count as a file the reviewer received.
-    if not before or f["status"] == "D":
+    if part == total and (not before or f["status"] == "D"):
         record_read(work, path, sha, batch)
 
 
@@ -230,6 +246,10 @@ def batch_runs(work, batch):
 def done(work, batch):
     _, _, retried, _, _, first_error, second_error = batch_runs(work, batch)
     error = second_error if retried else first_error
+    name = "bug-batch-%d%s.json" % (batch, "-retry" if retried else "")
+    if error and not os.path.exists(os.path.join(work, name)):
+        raise ValueError("Batch %d has no findings file; %s" %
+                         (batch, "the rerun remains incomplete" if retried else "run retry"))
     if error:
         raise ValueError(error)
     missing = unfinished_batch(work, batch)
@@ -245,10 +265,17 @@ def retry(work, batch):
     missing = set(missing_batch_files(work, batch)) if first is not None else allowed
     if not missing:
         raise ValueError("This batch has no missed files.")
-    if first is None:
-        with read_lock(work):
+    with read_lock(work):
+        if first is None:
             save(work, "bug-batch-%d-reads.json" % batch, {})
-    save(work, "bug-batch-%d-retry-files.json" % batch, sorted(missing))
+        try:
+            parts = load(work, "bug-read-parts.json")
+        except FileNotFoundError:
+            parts = {}
+        parts = {key: value for key, value in parts.items()
+                 if not (json.loads(key)[0] == batch and json.loads(key)[1] in missing)}
+        save(work, "bug-read-parts.json", parts)
+        save(work, "bug-batch-%d-retry-files.json" % batch, sorted(missing))
     print("\n".join(sorted(missing)))
 
 
@@ -297,8 +324,10 @@ def prepare(work):
 def main():
     args = sys.argv[1:]
     try:
-        if len(args) in (3, 4) and args[0] in ("read", "read-before"):
-            read_file(args[1], args[2], before=args[0] == "read-before", batch=int(args[3]) if len(args) == 4 else None)
+        if len(args) in (3, 4, 5) and args[0] in ("read", "read-before"):
+            read_file(args[1], args[2], before=args[0] == "read-before",
+                      batch=int(args[3]) if len(args) >= 4 and args[3] != "-" else None,
+                      part=int(args[4]) if len(args) == 5 else 1)
         elif len(args) == 2 and args[0] == "batches":
             planned = batches(args[1])
             print("Planned %d batches." % len(planned))

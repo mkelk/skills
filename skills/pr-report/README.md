@@ -10,7 +10,7 @@ can still trust that it got the attention it needed.
 
 The report sorts every changed line into three groups: read closely, skim, and can probably be approved unread. It
 asks a few questions with the answer already drafted and proven, and a fixed rule turns the answers into a verdict. Beside the verdict it shows about how many minutes the close reading takes (25 read-closely lines and 200 words of the points a minute); it is a time, not a risk score.
-A separate bug review reads changed server and web files in bounded batches. Another reader tries to disprove its
+A separate bug review reads changed server and web files in bounded batches, taking long files in 300-line parts. Another reader tries to disprove its
 findings; the report lists likely bugs, folds warnings it found wrong with their reasons, and names files the reading
 records did not open. The report reads git history and writes nothing to the code host.
 
@@ -66,7 +66,8 @@ notice is beside them). Keep the guide true to this README when either changes.
 - Each place lists whole-word uses of its changed names outside changed lines. Names under four characters or with more
   than 30 uses show a count only; other names link up to five uses.
 - A fresh agent writes the judgement and page after `check.py plan` lists the functions and lines the check needs.
-  The host's per-stage token counts are kept in the work folder when available; missing counts are not estimated.
+  It starts after bug disproof, writes the page itself when there are no faults, and otherwise returns after the third
+  reader; a new agent takes over if the host cannot resume it. Per-stage token counts are kept when available.
 - For a GitLab merge request it can also read the description, review comments, approvals, pipeline result and closed
   issues, read-only, with a `read_api` key kept in Secrets (`PR_REPORT_GITLAB_KEY`), or from a saved file. Without
   either the report is made from code history alone and says so. See `references/gitlab.md`.
