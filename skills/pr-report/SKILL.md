@@ -93,7 +93,7 @@ with it through `--config`, as the script prints.
    which counts are missing.
 8. Look at the page in a browser in light, in dark and at 390 pixels wide, and answer a few points to see the verdict
    change. If you have no browser, say that this was not done.
-9. Give the person the path of the HTML file and the line the script printed. When the report lists files that no
+9. Give the person the HTML file path and the summary line from the page-writing agent's reply. When the report lists files that no
    path group places, offer to add them to the setup file.
 
 ## What the setup and the fixed rules decide

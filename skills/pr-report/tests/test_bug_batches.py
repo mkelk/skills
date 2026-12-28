@@ -92,7 +92,6 @@ class BugBatches(unittest.TestCase):
         self.assertEqual([b["changed_lines"] for b in planned], [20, 1])
 
     def test_long_file_is_recorded_only_after_its_ordered_parts(self):
-        # The approved review choice requires complete 300-line parts before an opening counts.
         source_path = os.path.join(os.path.dirname(__file__), "..", "scripts", "facts.py")
         with open(source_path, encoding="utf-8") as source:
             text = source.read()
@@ -106,17 +105,20 @@ class BugBatches(unittest.TestCase):
         bug_review.batches(self.work)
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            with self.assertRaisesRegex(ValueError, "preceding parts"):
+            with self.assertRaisesRegex(ValueError, "Read part 1 next"):
                 bug_review.read_file(self.work, path, batch=1, part=2)
             bug_review.read_file(self.work, path, batch=1, part=1)
         self.assertIn("Part 1 of", output.getvalue())
         self.assertEqual(bug_review.missing_batch_files(self.work, 1), [path])
         with contextlib.redirect_stdout(io.StringIO()):
             bug_review.retry(self.work, 1)
-            with self.assertRaisesRegex(ValueError, "preceding parts"):
+            with self.assertRaisesRegex(ValueError, "Read part 1 next"):
                 bug_review.read_file(self.work, path, batch=1, part=2)
             bug_review.read_file(self.work, path, batch=1, part=1)
-            for part in range(2, (len(lines) + 299) // 300 + 1):
+            bug_review.read_file(self.work, path, batch=1, part=2)
+            bug_review.read_file(self.work, path, batch=1, part=2)
+            bug_review.read_file(self.work, path, batch=1, part=1)
+            for part in range(3, (len(lines) + 299) // 300 + 1):
                 bug_review.read_file(self.work, path, batch=1, part=part)
         self.assertEqual(bug_review.missing_batch_files(self.work, 1), [])
 

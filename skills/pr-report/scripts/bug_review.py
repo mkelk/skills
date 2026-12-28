@@ -99,14 +99,15 @@ def read_file(work, path, before=False, batch=None, part=1):
             parts = load(work, parts_name)
         except FileNotFoundError:
             parts = {}
-        if part > 1 and parts.get(key) != part - 1:
-            raise ValueError("Read the preceding parts in order first.")
+        next_part = parts.get(key, 0) + 1
+        if part > next_part:
+            raise ValueError("Read part %d next." % next_part)
         start = (part - 1) * 300
         for number, line in enumerate(rendered[start:start + 300], start + 1):
             print("%d: %s" % (number, line))
         print("Part %d of %d; %d parts remain." % (part, total, total - part))
         sys.stdout.flush()
-        parts[key] = part
+        parts[key] = max(parts.get(key, 0), part)
         save(work, parts_name, parts)
     # A broken output pipe must not count as a file the reviewer received.
     if part == total and (not before or f["status"] == "D"):
