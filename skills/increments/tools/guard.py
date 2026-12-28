@@ -707,36 +707,76 @@ def script_of(r, words):
                 script_forms(r, script, words[len(want):])
 
 
-def assign(env, value):
-    """NAME=value: NAME is set when the value is not empty, unset when it is."""
+TRACKED = {"DEPLOY_HOST"}  # settings whose value is kept too, as the item "NAME=value", for the grant check
+
+
+def forget(env, name):
+    return frozenset(i for i in env if i != name and not i.startswith(name + "="))
+
+
+def assign(env, value, track=False):
+    """NAME=value: NAME is set when the value is not empty, unset when it is. With track, a
+    tracked setting also keeps its value as the item NAME=value; only a setting written in front
+    of a command (or after env) is tracked, never an export or a bare NAME=value, because only
+    that reaches the command for sure."""
     name, _, val = value.partition("=")
-    return (env | {name}) if val else (env - {name})
+    env = forget(env, name)
+    if not val:
+        return env
+    return env | {name} | ({value} if track and name in TRACKED else set())
 
 
-def env_options(env, w):
-    """env -i (or a lone -) starts from no settings; -u NAME takes one away."""
-    k = 1
+def untrack(env):
+    return frozenset(i for i in env if not any(i.startswith(t + "=") for t in TRACKED))
+
+
+def env_parse(w):
+    """env's options, with bundled short ones (-vu NAME, -iu NAME) read: returns
+    (unset names, starts clean, split string or None, index of the first word after the options)."""
+    unset, clean, split, k = [], False, None, 1
     while k < len(w):
         v = w[k][1]
-        if v in ("-i", "--ignore-environment", "-"):
-            env = frozenset()
-        elif v in ("-u", "--unset") and k + 1 < len(w):
-            env, k = env - {w[k + 1][1]}, k + 1
-        elif v.startswith("--unset="):
-            env = env - {v.split("=", 1)[1]}
-        elif v.startswith("-u") and len(v) > 2:
-            env = env - {v[2:]}
-        elif v in ("-C", "--chdir"):
+        if v == "--":
             k += 1
-        elif v == "--" or not v.startswith("-"):
+            break
+        if v in ("-", "--ignore-environment"):
+            clean = True
+        elif v.startswith("--"):
+            key, eq, val = v.partition("=")
+            if key in ("--unset", "--chdir", "--split-string") and not eq and k + 1 < len(w):
+                k += 1
+                val = w[k][1]
+            if key == "--unset":
+                unset.append(val)
+            elif key == "--split-string":
+                split = val
+        elif v.startswith("-") and len(v) > 1:
+            for i, c in enumerate(v[1:], 1):
+                if c == "i":
+                    clean = True
+                elif c in "uCS":
+                    val = v[i + 1:]
+                    if not val and k + 1 < len(w):
+                        k += 1
+                        val = w[k][1]
+                    if c == "u":
+                        unset.append(val)
+                    elif c == "S":
+                        split = val
+                    break
+        else:
             break
         k += 1
-    return env
+    return unset, clean, split, k
 
 
 def shell_settings(r, words):
     """export, unset and a bare NAME=value change the settings of the commands after them in
     the same shell; a bare NAME=value reaches a program only once exported."""
+    while words and (words[0][1] in KEYWORDS or words[0][1] in ("command", "builtin")):
+        words = words[1:]
+    if not words:
+        return
     first = words[0][1]
     if all(ASSIGN.match(x[1]) for x in words):
         for x in words:
@@ -751,14 +791,15 @@ def shell_settings(r, words):
             if x[1].startswith("-") or not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", name):
                 continue
             if drop:
-                r.env = r.env - {name}
+                r.env = forget(r.env, name)
             elif eq:
                 r.env, r.shellvars = assign(r.env, x[1]), assign(r.shellvars, x[1])
             elif name in r.shellvars:
-                r.env = r.env | {name}
+                r.env = r.env | {i for i in r.shellvars if i == name or i.startswith(name + "=")}
     elif first == "unset":
         names = {x[1] for x in words[1:] if not x[1].startswith("-")}
-        r.env, r.shellvars = r.env - names, r.shellvars - names
+        for n in names:
+            r.env, r.shellvars = forget(r.env, n), forget(r.shellvars, n)
 
 
 def plain(r, words, depth):
@@ -778,7 +819,7 @@ def unwrap(r, words, depth):
     for _ in range(16):
         while w and (ASSIGN.match(w[0][1]) or w[0][1] in KEYWORDS):
             if w[0][1] not in KEYWORDS:
-                r.env = assign(r.env, w[0][1])
+                r.env = assign(r.env, w[0][1], track=True)
             w = w[1:]
         if not w:
             return r.env
@@ -829,7 +870,18 @@ def unwrap(r, words, depth):
         if not spec:
             break
         if name == "env":
-            r.env = env_options(r.env, w)
+            unset, clean, split, k = env_parse(w)
+            if clean:
+                r.env = frozenset()
+            for n in unset:
+                r.env = forget(r.env, n)
+            if split is not None:
+                read(r, " ".join([split] + [x[0] for x in w[k:]]), depth + 1)
+                return r.env
+            w = w[k:]
+            continue
+        elif name in ("sudo", "doas"):
+            r.env = untrack(r.env)  # they start the command with their own settings
         w = skip_options(w, spec[0], spec[1])
     if not w:
         return r.env
@@ -1011,6 +1063,237 @@ def write_settings(copy, settings, pairs):
         f.write("\n".join(lines) + "\n")
 
 
+# ---------- asks and grants ----------
+#
+# "## Never from a crewmate" stops a command. A repo may let some of those commands wait for the
+# captain's yes instead, with "## Ask the captain first": a command that matches a Never pattern
+# and a pattern there is held (exit 0, permissionDecision ask) instead of stopped. A Never match
+# with no match there is still stopped, so a guard that does not know the section (an older kept
+# copy) stops them all: the repo's file fails closed.
+#   "## Crewmates may run": a held command matching it goes, for every task.
+#   "## A grant may cover": what a grant, made with `guard.py grant`, may name. A held command
+#   goes while a live grant for its copy and conversation names an entry matching it and its own
+#   DEPLOY_HOST setting is the grant's host, set in front of the command (an export does not count). The grant
+#   command is itself always held for the
+#   captain's yes, and a command naming grants.json is stopped.
+
+GRANT_MAX_HOURS = 12
+GRANT_HOST = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
+GRANTS_NAME = "grants.json"
+
+
+def grants_file():
+    return os.path.join(STATE, GRANTS_NAME)
+
+
+def read_grants():
+    """every grant in the file, live or not; nothing is written."""
+    try:
+        with open(grants_file()) as f:
+            data = json.load(f)
+        return [g for g in data.get("grants", [])
+                if isinstance(g, dict) and isinstance(g.get("copy"), str) and isinstance(g.get("host"), str)
+                and isinstance(g.get("conversation", ""), str) and isinstance(g.get("end"), (int, float))
+                and isinstance(g.get("entries"), list) and all(isinstance(e, str) for e in g["entries"])]
+    except Exception:
+        return []
+
+
+def live_grants(copy=None):
+    now = time.time()
+    return [g for g in read_grants()
+            if isinstance(g.get("end"), (int, float)) and g["end"] > now and os.path.isdir(g.get("copy", ""))
+            and (copy is None or g.get("copy") == copy)]
+
+
+def write_grants(grants):
+    path = grants_file()
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"grants": grants}, f, indent=2)
+    os.replace(tmp, path)
+
+
+def session_trusted(session):
+    """The hook's session id is the one the shell sees as CLAUDE_CODE_SESSION_ID; only then does
+    a grant's conversation mean anything to this check."""
+    return bool(session) and session == os.environ.get("CLAUDE_CODE_SESSION_ID")
+
+
+def grant_for(g, copy, session):
+    if g.get("copy") != copy:
+        return False
+    conv = g.get("conversation") or ""
+    return not conv or not session_trusted(session) or conv == session
+
+
+def calls_grant(command, depth=0):
+    """True if the command runs guard.py with the word grant after it, however it is wrapped."""
+    if depth > 4:
+        return False
+    text, bodies = strip_heredocs(command)
+    cmds, inner = scan(text)
+    if any(calls_grant(b, depth + 1) for b in bodies) or any(calls_grant(t, depth + 1) for _, t in inner):
+        return True
+    for words in cmds:
+        vals = [w[1] for w in words]
+        for i, v in enumerate(vals):
+            if os.path.basename(v) == "guard.py" and "grant" in vals[i + 1:]:
+                return True
+            if " " in v and calls_grant(v, depth + 1):
+                return True
+    return False
+
+
+def host_of(env):
+    """the DEPLOY_HOST value in force for a reading, or None."""
+    for i in env:
+        if i.startswith("DEPLOY_HOST="):
+            return i.split("=", 1)[1]
+    return None
+
+
+def judge(r, secs_of, copy, session):
+    """Decides the commands the repo reserves. secs_of(name) -> section lines. Returns one of
+      ("never", words, src, form)         stop
+      ("ask", reasons)                     held for the captain's yes; reasons: dicts
+      ("standing", words) / ("granted", words)   goes
+      None                                 nothing here is reserved."""
+    nevers = patterns(secs_of("never from a crewmate"))
+    asks = patterns(secs_of("ask the captain first"))
+    crew = patterns(secs_of("crewmates may run"))
+    cover = patterns(secs_of("a grant may cover"))
+    grants = [g for g in live_grants(copy) if grant_for(g, copy, session)]
+    held, seen = [], set()
+    for form, env in r.pairs:
+        if (form, env) in seen:
+            continue
+        seen.add((form, env))
+        n = next((p for p in nevers if p[0].search(form)), None)
+        if n is None:
+            continue
+        a = next((p for p in asks if p[0].search(form)), None)
+        if a is None:
+            return ("never", n[1], n[2], form)
+        held.append((form, env, n, a))
+    if not held:
+        return None
+    asking, granted, words = [], False, ""
+    for form, env, n, a in held:
+        words = words or a[1] or n[1]
+        if any(p[0].search(form) for p in crew):
+            continue
+        host = host_of(env)
+        by = [g for g in grants if host and g.get("host") == host
+              and any(e == p[2] and p[0].search(form) for p in cover for e in g.get("entries", []))]
+        if by:
+            granted = True
+            continue
+        asking.append({"form": form, "words": a[1] or n[1], "src": a[2], "host": host,
+                       "entries": [p[2] for p in cover if p[0].search(form)]})
+    if asking:
+        return ("ask", asking)
+    return ("granted" if granted else "standing", words)
+
+
+def ask_words(reasons, session):
+    """the words of a held command: the repo's own, the consent card, and the grant line when one could cover it."""
+    why = next((x["words"] for x in reasons if x["words"]), "") or "The repo holds it for the captain's yes."
+    why = why.rstrip() + ("" if why.rstrip().endswith((".", "!", "?")) else ".")
+    out = ("Held by the increments guard for the captain's yes: %s Infinitary now shows the captain a consent "
+           "card with this exact command; their yes lets this one call run, once, and a no stops it." % why)
+    entries = []
+    for x in reasons:
+        if not x["entries"]:
+            entries = []
+            break
+        entries += [e for e in x["entries"] if e not in entries]
+    if entries:
+        host = next((x["host"] for x in reasons if x["host"]), None) or "<alias>"
+        out += (" To let this task run it without a card each time, ask the captain for a grant on one consent "
+                "card, with this exact line: python3 %s grant --host %s --hours %d %s . The grant is bound to "
+                "this copy%s, ends after at most %d hours or when the task closes, and the command must then "
+                "set DEPLOY_HOST=%s itself." % (shlex.quote(os.path.abspath(__file__)), host, GRANT_MAX_HOURS,
+                                                 " ".join(shlex.quote(e) for e in entries),
+                                                 " and conversation" if session_trusted(session) else " alone",
+                                                 GRANT_MAX_HOURS, host))
+    if not session_trusted(session):
+        out += (" The hook's session id does not match the shell's CLAUDE_CODE_SESSION_ID, so a grant binds "
+                "to this copy alone.")
+    return out
+
+
+def grant_ask_words(command, session):
+    m = re.search(r"guard\.py['\"]?\s+(grant\b.*)$", command, re.S)
+    line = (m.group(1) if m else command).strip().splitlines()[0][:300]
+    out = ("Held by the increments guard for the captain's yes: this command makes a grant. A grant lets this "
+           "copy run the named held commands, against the one host it names, without a consent card each time, "
+           "for at most %d hours or until the task closes. Only the captain's yes on this card makes one: %s"
+           % (GRANT_MAX_HOURS, line))
+    if not session_trusted(session):
+        out += (" The hook's session id does not match the shell's CLAUDE_CODE_SESSION_ID, so this grant binds "
+                "to the copy alone, not to one conversation.")
+    return out
+
+
+def emit_ask(reason):
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                             "permissionDecisionReason": reason}}))
+
+
+def grant(args):
+    """guard.py grant --host <alias> --hours <n> <entry>...: records a grant for this copy and conversation.
+    The hook holds this call for the captain's yes; it also checks what the hook cannot."""
+    import argparse
+    ap = argparse.ArgumentParser(prog="guard.py grant", add_help=False)
+    ap.add_argument("--host", required=True)
+    ap.add_argument("--hours", required=True)
+    ap.add_argument("entries", nargs="+")
+    try:
+        a = ap.parse_args(args)
+    except SystemExit:
+        sys.stderr.write("usage: guard.py grant --host <alias> --hours <n> <entry>...\n")
+        return 1
+    if not GRANT_HOST.match(a.host):
+        sys.stderr.write("increments guard: refused: the host must be a plain alias, such as example-prod.\n")
+        return 1
+    try:
+        hours = float(a.hours)
+    except ValueError:
+        hours = -1
+    if not 0 < hours <= GRANT_MAX_HOURS:
+        sys.stderr.write("increments guard: refused: a grant ends in more than 0 and at most %d hours.\n" % GRANT_MAX_HOURS)
+        return 1
+    copy = toplevel(os.getcwd())
+    ref = default_ref(copy) if copy else None
+    shared = show(copy, ref, ".increments/shared.md") if ref else None
+    if shared is None:
+        sys.stderr.write("increments guard: refused: this folder is not a copy of a repo with increments on.\n")
+        return 1
+    secs = sections(shared)
+    listed = [p[2] for p in patterns(resolve(copy, ref, secs.get("a grant may cover", [])))]
+    bad = [e for e in a.entries if e not in listed]
+    if bad:
+        sys.stderr.write("increments guard: refused: not on the default branch's list under \"A grant may cover\": "
+                         "%s. That list: %s\n" % (", ".join(bad), "; ".join(listed) or "empty"))
+        return 1
+    sheet = Sheet()
+    try:
+        now = time.time()
+        conv = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+        keep = [g for g in live_grants()
+                if not (g.get("copy") == copy and (g.get("conversation") or "") == conv)]
+        end = now + hours * 3600
+        keep.append({"copy": copy, "conversation": conv, "host": a.host, "entries": list(dict.fromkeys(a.entries)),
+                     "since": now, "end": end})
+        write_grants(keep)
+    finally:
+        sheet.close()
+    print("Grant recorded for this copy%s: host %s, until %s, covering %s."
+          % (" and conversation" if conv else " alone", a.host, stamp(end), ", ".join(dict.fromkeys(a.entries))))
+    return 0
+
+
 # ---------- main ----------
 
 def stop(msg):
@@ -1046,6 +1329,8 @@ def release(copy):
         sheet.data["other"] = [h for h in sheet.data["other"] if h.get("copy") != copy]
         sheet.prune()
         sheet.save()
+        if os.path.exists(grants_file()):
+            write_grants([g for g in live_grants() if g.get("copy") != copy])
     finally:
         sheet.close()
 
@@ -1065,18 +1350,29 @@ def explain(copy, command):
     def sec(name):
         return resolve(copy, ref, secs.get(name, []))
 
+    if GRANTS_NAME in command:
+        return {"verdict": "never", "words": "Only the captain's yes makes or ends a grant.", "source": GRANTS_NAME,
+                "read_as": None}
     r = reading(command, copy, ref, copy)
     segs = r.forms
-    for rx, words, src in patterns(sec("never from a crewmate")):
-        form = next((sg for sg in segs if rx.search(sg)), None)
-        if form is not None:
-            return {"verdict": "never", "words": words, "source": src, "read_as": None if form in command else form}
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    verdict = judge(r, sec, copy, session)
+    if verdict and verdict[0] == "never":
+        _, words, src, form = verdict
+        return {"verdict": "never", "words": words, "source": src, "read_as": None if form in command else form}
     for rx, names, words, src in setting_rules(sec("needs a setting")):
         for form, env in r.pairs:
             missing = [n for n in names if n not in env] if rx.search(form) else []
             if missing:
                 return {"verdict": "setting", "missing": missing, "words": words, "source": src,
                         "read_as": None if form in command else form}
+    if verdict and verdict[0] == "ask":
+        first = verdict[1][0]
+        return {"verdict": "ask", "words": first["words"], "source": first["src"],
+                "grant_entries": first["entries"], "host": first["host"],
+                "read_as": None if first["form"] in command else first["form"]}
+    if verdict:
+        return {"verdict": verdict[0], "words": verdict[1]}
     needs = [p for p in patterns(sec("needs a block")) if hits(p[0], segs)]
     others = [p for p in patterns(sec("other holds")) if hits(p[0], segs)]
     if needs:
@@ -1095,6 +1391,8 @@ def main():
             out = {"verdict": "unknown", "why": str(e)}
         print(json.dumps(out))
         return
+    if len(sys.argv) >= 2 and sys.argv[1] == "grant":
+        sys.exit(grant(sys.argv[2:]))
     if len(sys.argv) >= 3 and sys.argv[1] == "release":
         release(sys.argv[2])
         return
@@ -1105,6 +1403,26 @@ def main():
     if event.get("tool_name", "Bash") != "Bash":
         return
     command = (event.get("tool_input") or {}).get("command") or ""
+    if GRANTS_NAME in command:
+        stop("Stopped by the increments guard: a command that names %s. Only the captain's yes makes a grant "
+             "(guard.py grant, held for their click) and only its end time or `guard.py release` removes one. "
+             "Do not read or write the file by hand." % GRANTS_NAME)
+    session = event.get("session_id", "")
+    pending = []  # reasons this call waits for the captain's yes; asked after every stop has been checked
+    if command.strip() and (calls_grant(command) or ("guard" in command and "grant" in command)):
+        pending.append(grant_ask_words(command, session))
+    try:
+        check(event, command, session, pending)
+    except SystemExit:
+        raise
+    except Exception:
+        if not pending:
+            raise
+    if pending:
+        emit_ask(" ".join(pending))
+
+
+def check(event, command, session, pending):
     cwd = event.get("cwd") or os.getcwd()
     copy = toplevel(cwd)
     if not copy or not command.strip():
@@ -1122,15 +1440,15 @@ def main():
 
     r = reading(command, copy, ref, cwd)
     segs = r.forms
-    # 1. never from a crewmate
-    for rx, words, src in patterns(sec("never from a crewmate")):
-        form = next((sg for sg in segs if rx.search(sg)), None)
-        if form is not None:
-            why = (words or "The repo reserves it for the captain.").rstrip()
-            why += "" if why.endswith((".", "!", "?")) else "."
-            read_as = "" if form in command else " The guard read it as: %s." % form
-            stop("Stopped by the increments guard: this command is never a crewmate's here (%s). %s%s"
-                 % (src, why, read_as))
+    # 1. never from a crewmate, unless the repo also lists it under "Ask the captain first"
+    verdict = judge(r, sec, copy, session)
+    if verdict and verdict[0] == "never":
+        _, words, src, form = verdict
+        why = (words or "The repo reserves it for the captain.").rstrip()
+        why += "" if why.endswith((".", "!", "?")) else "."
+        read_as = "" if form in command else " The guard read it as: %s." % form
+        stop("Stopped by the increments guard: this command is never a crewmate's here (%s). %s%s"
+             % (src, why, read_as))
 
     # 2. needs a setting: a command that runs here only with a setting on its own command line
     for rx, names, words, src in setting_rules(sec("needs a setting")):
@@ -1146,6 +1464,8 @@ def main():
                  "%s%s Run it again with %s in front: that is what this check asks for, not a way around it."
                  % (named, src, why, read_as, " ".join("%s=<value>" % n for n in missing)))
 
+    if verdict and verdict[0] == "ask":
+        pending.append(ask_words(verdict[1], session))
     needs = [p for p in patterns(sec("needs a block")) if hits(p[0], segs)]
     others = [p for p in patterns(sec("other holds")) if hits(p[0], segs)]
     if not needs and not others:

@@ -82,6 +82,15 @@ settings file: .env
 ## Never from a crewmate
 - `<regex>`: <the repo's words to stop it with>
 
+## Ask the captain first
+- `<regex>`: <the repo's words to hold it with>
+
+## Crewmates may run
+- `<regex>`
+
+## A grant may cover
+- `<regex>`
+
 ## Other holds
 - `<regex>`: <hold name>, <minutes> min
 ```
@@ -140,6 +149,8 @@ Ports: the settings file named must be git-ignored (the guard writes block value
 Guard patterns are regular expressions tried against each simple command, with quoted text and heredocs removed, so anchor them to the command (`^pnpm myapp deploy`); a pattern matching the empty string is ignored.
 Write each pattern for the plain command only. The guard also reads a command with its wrappers taken off (settings like `X=1`, the load line, `env`, `timeout`, `nice`, `bash -c`, subshells) and a package script or binary in its usual spellings (`pnpm run x`, `npm run x`, `npx x`, a script's own command line), so `^pnpm myapp deploy` also stops `timeout 60 pnpm run myapp deploy`.
 Needs a setting: for a command that is safe only with a setting on its own command line, such as a test runner whose server takes a fixed port unless `UI_PORT` names another. The guard stops it, with the repo's words, unless the command line sets each named setting to a non-empty value: in front of it (`UI_PORT=4302 npx playwright test`), through `env` or `cross-env`, or by `export UI_PORT=4302` earlier in the same call. Names joined by `and` are all needed. Neither the settings file nor an earlier call counts. A command it lets through still gets its port block when Needs a block lists it. Never write such a rule as a lookahead for the setting under Never from a crewmate: the reading with settings taken off never shows it, so that rule would also stop the form that sets it.
+
+Ask the captain first, Crewmates may run and A grant may cover are optional, written only when the repo asks for commands a crewmate may run on the captain's yes (production reads, say). Keep every such command under Never from a crewmate too: a guard that does not read the new sections then still stops it, so the file fails closed. A command that matches a Never pattern and a pattern under Ask the captain first is held: Infinitary raises a consent card with its exact text and one click lets that one call run. Crewmates may run is a subset of those held commands that goes for every task with no card: reads only, and only when the captain chose that for the repo. A grant may cover lists the held commands the captain may allow one task to run for up to 12 hours with `guard.py grant --host <alias> --hours <n> <entry>...`, where an entry is a line's pattern text exactly as written; the grant command is always held for the captain's yes, and the command it covers must set `DEPLOY_HOST=<that host>` itself, in front of the command. Never put a command that changes production or sends mail under Crewmates may run, and put it under A grant may cover only when the captain chose that.
 
 Any section may instead say `see <file> → <heading>` and nothing else; the checks follow that single level.
 

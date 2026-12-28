@@ -9,7 +9,7 @@ The repo's own two files decide the details; this guide only decides who does wh
 A repo has increments on when `.increments/method.md` exists on its default branch.
 Check with `git show origin/<default>:.increments/method.md` or the project's files; never decide from a crewmate's copy.
 With neither file on the default branch, the repo is off: do none of the below except "Switch on", and the checks do nothing there.
-The repo's two files are `.increments/method.md` (plans, tests, docs, re-documenting, review, live) and `.increments/shared.md` (fresh copy, ports, what needs a port block, what needs a setting on its command line, what is never a crewmate's, other holds).
+The repo's two files are `.increments/method.md` (plans, tests, docs, re-documenting, review, live) and `.increments/shared.md` (fresh copy, ports, what needs a port block, what needs a setting on its command line, what is never a crewmate's, what a crewmate may run on the captain's click or under a grant, other holds).
 They are the repo's own, and updating this shared part never rewrites them.
 A third file, `.increments/issues.md`, is optional: it switches issue rules on (see "Issues" below). Increments does not need it, and it does nothing without `.increments/method.md`.
 

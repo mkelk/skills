@@ -112,7 +112,7 @@ export function settingsFile(lines: Lines): { file: string; named: boolean } {
 
 export type SectionKey =
   | "plans" | "testing" | "docs" | "redocument" | "review" | "live" | "spending"
-  | "freshcopy" | "ports" | "needsblock" | "needssetting" | "never" | "otherholds";
+  | "freshcopy" | "ports" | "needsblock" | "needssetting" | "never" | "askfirst" | "mayrun" | "grantcover" | "otherholds";
 
 export type SectionDef = {
   key: SectionKey;
@@ -136,6 +136,9 @@ export const SECTIONS: SectionDef[] = [
   { key: "needsblock", file: "shared", heading: "needs a block", title: "Needs a port block", fallback: "no command asks for a block" },
   { key: "needssetting", file: "shared", heading: "needs a setting", title: "Needs a setting", fallback: "no command is held for a missing setting" },
   { key: "never", file: "shared", heading: "never from a crewmate", title: "Never from a crewmate", fallback: "nothing is stopped" },
+  { key: "askfirst", file: "shared", heading: "ask the captain first", title: "Ask the captain first", fallback: "no stopped command waits for a yes" },
+  { key: "mayrun", file: "shared", heading: "crewmates may run", title: "Crewmates may run", fallback: "no held command goes without a yes" },
+  { key: "grantcover", file: "shared", heading: "a grant may cover", title: "A grant may cover", fallback: "no grant can be made" },
   { key: "otherholds", file: "shared", heading: "other holds", title: "Other holds", fallback: "nothing held" },
 ];
 
@@ -186,6 +189,9 @@ export function summarize(key: SectionKey, lines: Lines): string {
     case "needsblock": return n(rules(lines).length, "rule", "rules");
     case "needssetting": return n(bullets(lines).length, "rule", "rules");
     case "never": return n(rules(lines).length, "rule", "rules");
+    case "askfirst": return n(rules(lines).length, "rule", "rules");
+    case "mayrun": return n(rules(lines).length, "rule", "rules");
+    case "grantcover": return n(rules(lines).length, "entry", "entries");
     case "otherholds": return n(rules(lines).length, "hold", "holds");
   }
 }

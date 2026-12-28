@@ -278,12 +278,14 @@ async function guardPath(ctx: Ctx): Promise<string | null> {
 }
 
 export type Verdict = {
-  verdict: "never" | "setting" | "block" | "hold" | "go" | "unknown";
+  verdict: "never" | "setting" | "ask" | "standing" | "granted" | "block" | "hold" | "go" | "unknown";
   words?: string;
   source?: string;
   missing?: string[];
   read_as?: string | null;
   why?: string;
+  grant_entries?: string[];
+  host?: string | null;
 };
 
 export const actions = {
