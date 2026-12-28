@@ -166,47 +166,72 @@ def missing_batch_files(work, batch):
 def batch_findings(work, name, allowed):
     try:
         value = load(work, name)
-        findings = value["findings"]
-        if not isinstance(findings, list):
-            return None
-        facts = load(work, "facts.json")
-        files = {f["path"]: f for f in facts["files"]}
-        ids = set()
-        prefix = "B%s-%s-" % (name.split("-")[2].split(".")[0], "2" if "-retry." in name else "1")
-        for finding in findings:
-            if not isinstance(finding, dict) or set(finding) - {"id", "path", "side", "start", "end", "function", "what_goes_wrong", "seriousness"}:
-                return None
-            ident, path, side = finding.get("id"), finding.get("path"), finding.get("side", "new")
-            if (not isinstance(ident, str) or not ident.strip() or len(prefix + ident.strip()) > 40 or ident.strip() in ids or
-                    path not in allowed or side not in ("old", "new") or
-                    type(finding.get("start")) is not int or type(finding.get("end")) is not int or
-                    type(finding.get("seriousness")) is not int or finding["seriousness"] not in (1, 2, 3) or
-                    any(not isinstance(finding.get(key), str) or not finding[key].strip() or len(finding[key]) > limit
-                        for key, limit in (("function", 160), ("what_goes_wrong", 600)))):
-                return None
-            sha = facts["change"]["base" if side == "old" else "head"]
-            actual = files[path]["old_path"] if side == "old" else path
-            source = blob(facts["repo"], sha, actual)
-            if source is None or not 1 <= finding["start"] <= finding["end"] <= len(source):
-                return None
-            ids.add(ident.strip())
-        return findings
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+    except (OSError, ValueError) as e:
+        raise ValueError("%s cannot be read: %s" % (name, e)) from e
+    if not isinstance(value, dict) or not isinstance(value.get("findings"), list):
+        raise ValueError("%s needs a findings list" % name)
+    facts = load(work, "facts.json")
+    files = {f["path"]: f for f in facts["files"]}
+    ids = set()
+    prefix = "B%s-%s-" % (name.split("-")[2].split(".")[0], "2" if "-retry." in name else "1")
+    for number, finding in enumerate(value["findings"], 1):
+        if not isinstance(finding, dict):
+            raise ValueError("%s: finding %d must be an object" % (name, number))
+        ident = finding.get("id")
+        label = ident.strip() if isinstance(ident, str) and ident.strip() else str(number)
+        where = "%s: finding %s" % (name, label)
+        extra = set(finding) - {"id", "path", "side", "start", "end", "function", "what_goes_wrong", "seriousness"}
+        if extra:
+            raise ValueError("%s has keys this report does not take: %s" % (where, ", ".join(sorted(extra))))
+        if not isinstance(ident, str) or not ident.strip():
+            raise ValueError("%s id must be a sentence" % where)
+        if len(prefix + ident.strip()) > 40:
+            raise ValueError("%s id is longer than 40 characters after its batch prefix" % where)
+        if ident.strip() in ids:
+            raise ValueError("%s has a duplicate id" % where)
+        path, side = finding.get("path"), finding.get("side", "new")
+        if not isinstance(path, str) or path not in allowed:
+            raise ValueError("%s path must name a file in this batch" % where)
+        if side not in ("old", "new") or type(finding.get("start")) is not int or type(finding.get("end")) is not int:
+            raise ValueError("%s needs a valid side and line range" % where)
+        if type(finding.get("seriousness")) is not int or finding["seriousness"] not in (1, 2, 3):
+            raise ValueError("%s: seriousness must be 1, 2 or 3" % where)
+        for key, limit in (("function", 160), ("what_goes_wrong", 600)):
+            if not isinstance(finding.get(key), str) or not finding[key].strip():
+                raise ValueError("%s %s must be a sentence" % (where, key))
+            if len(finding[key]) > limit:
+                raise ValueError("%s %s is longer than %d characters" % (where, key, limit))
+        sha = facts["change"]["base" if side == "old" else "head"]
+        actual = files[path]["old_path"] if side == "old" else path
+        source = blob(facts["repo"], sha, actual)
+        if source is None or not 1 <= finding["start"] <= finding["end"] <= len(source):
+            raise ValueError("%s points at %s lines %s-%s, which do not exist" %
+                             (where, actual, finding["start"], finding["end"]))
+        ids.add(ident.strip())
+    return value["findings"]
 
 
 def batch_runs(work, batch):
     entry = get_batch(work, batch)
     allowed = {f["path"] for f in entry["files"]}
-    first = batch_findings(work, "bug-batch-%d.json" % batch, allowed)
+    def read_findings(name, paths):
+        try:
+            return batch_findings(work, name, paths), None
+        except ValueError as e:
+            return None, str(e)
+    first, first_error = read_findings("bug-batch-%d.json" % batch, allowed)
     retry_name = "bug-batch-%d-retry-files.json" % batch
     retried = os.path.exists(os.path.join(work, retry_name))
     retry_files = set(load(work, retry_name)) if retried else set()
-    second = batch_findings(work, "bug-batch-%d-retry.json" % batch, retry_files) if retried else None
-    return allowed, first, retried, retry_files, second
+    second, second_error = read_findings("bug-batch-%d-retry.json" % batch, retry_files) if retried else (None, None)
+    return allowed, first, retried, retry_files, second, first_error, second_error
 
 
 def done(work, batch):
+    _, _, retried, _, _, first_error, second_error = batch_runs(work, batch)
+    error = second_error if retried else first_error
+    if error:
+        raise ValueError(error)
     missing = unfinished_batch(work, batch)
     if missing:
         raise ValueError("Batch %d has unopened or unfinished files: %s" % (batch, ", ".join(sorted(missing))))
@@ -214,7 +239,7 @@ def done(work, batch):
 
 
 def retry(work, batch):
-    allowed, first, retried, _, _ = batch_runs(work, batch)
+    allowed, first, retried, _, _, _, _ = batch_runs(work, batch)
     if retried:
         raise ValueError("The missed files have already been sent for their one rerun.")
     missing = set(missing_batch_files(work, batch)) if first is not None else allowed
@@ -228,7 +253,7 @@ def retry(work, batch):
 
 
 def unfinished_batch(work, number):
-    allowed, first, retried, retry_files, second = batch_runs(work, number)
+    allowed, first, retried, retry_files, second, _, _ = batch_runs(work, number)
     missing = set(missing_batch_files(work, number))
     if first is None and not retried:
         missing |= allowed
@@ -246,7 +271,9 @@ def finish(work):
     findings = []
     for batch in load(work, "bug-batches.json")["batches"]:
         number = batch["id"]
-        _, first, retried, _, second = batch_runs(work, number)
+        _, first, retried, _, second, _, second_error = batch_runs(work, number)
+        if retried and second_error:
+            print(second_error)
         if unfinished_batch(work, number) and not retried:
             raise ValueError("Batch %d needs its one rerun before the review can finish." % number)
         for run, source in enumerate((first, second), 1):

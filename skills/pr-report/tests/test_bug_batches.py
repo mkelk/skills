@@ -125,7 +125,7 @@ class BugBatches(unittest.TestCase):
         bug_review.batches(self.work)
         with contextlib.redirect_stdout(io.StringIO()):
             bug_review.read_file(self.work, SERVICE, batch=1)
-        with self.assertRaisesRegex(ValueError, "unfinished"):
+        with self.assertRaisesRegex(ValueError, r"bug-batch-1\.json cannot be read"):
             bug_review.done(self.work, 1)
         with contextlib.redirect_stdout(io.StringIO()):
             bug_review.retry(self.work, 1)
@@ -160,6 +160,26 @@ class BugBatches(unittest.TestCase):
             bug_review.finish(self.work)
         self.assertEqual([x["id"] for x in bug_review.load(self.work, "bug-review.json")["findings"]], ["B1-1-F01"])
         self.assertEqual(bug_review.unfinished_files(self.work), [path])
+
+    def test_invalid_finding_reports_its_first_fault_and_can_be_corrected(self):
+        bug_review.batches(self.work)
+        with contextlib.redirect_stdout(io.StringIO()):
+            bug_review.read_file(self.work, SERVICE, batch=1)
+        finding = {"id": "F03", "path": SERVICE, "start": 5, "end": 5, "function": "Reserve",
+                   "what_goes_wrong": "A full oven still accepts the order.", "seriousness": 2}
+        cases = [({"seriousness": "2"}, "bug-batch-1.json: finding F03: seriousness must be 1, 2 or 3"),
+                 ({"extra": True}, "bug-batch-1.json: finding F03 has keys this report does not take: extra"),
+                 ({"end": 9999}, "bug-batch-1.json: finding F03 points at %s lines 5-9999, which do not exist" % SERVICE)]
+        for update, expected in cases:
+            with self.subTest(update=update):
+                bug_review.save(self.work, "bug-batch-1.json", {"findings": [dict(finding, **update)]})
+                with self.assertRaises(ValueError) as error:
+                    bug_review.done(self.work, 1)
+                self.assertEqual(str(error.exception), expected)
+        bug_review.save(self.work, "bug-batch-1.json", {"findings": [finding]})
+        with contextlib.redirect_stdout(io.StringIO()):
+            bug_review.done(self.work, 1)
+        self.assertFalse(os.path.exists(os.path.join(self.work, "bug-batch-1-retry-files.json")))
 
     def test_invalid_findings_get_one_complete_rerun(self):
         bug_review.batches(self.work)
