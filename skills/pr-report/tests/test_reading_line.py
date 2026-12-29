@@ -1,0 +1,139 @@
+"""The approved 1.7.0 plan ranks places and folds those past the reading line."""
+import copy
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from test_report import SERVICE, OLD, NEW, SHOP, InBrowser, change, judgement, measured, shop
+import check
+import page
+
+
+def reading_case(test, source_name="gitlab.py"):
+    path = "server/" + source_name
+    source_path = os.path.join(os.path.dirname(__file__), "..", "scripts", source_name)
+    with open(source_path, encoding="utf-8") as f:
+        source = f.read()
+    repo = change(test, {SERVICE: OLD}, {SERVICE: NEW, path: source})
+    first = copy.deepcopy(judgement()["places"][0])
+    first.update(title="The helper changes", ranges=[{"path": path, "start": 1, "end": len(source.splitlines())}],
+                 proof=[{"path": path, "line": 1}])
+    second = copy.deepcopy(judgement()["places"][0])
+    second.update(title="The checkout loses a condition", kind="decide")
+    given = judgement()
+    given["places"] = [first, second]
+    given["skim_reasons"]["Desk"] = "The helper's remaining lines can be skimmed."
+    return repo, given
+
+
+class ReadingLine(unittest.TestCase):
+    def test_large_place_folds_and_required_place_stays_above(self):
+        repo, given = reading_case(self)
+        model = check.build(measured(repo), given, repo.path, shop())
+        by_title = {p["title"]: p for p in model["places"]}
+        self.assertTrue(by_title["The helper changes"]["below_line"])
+        self.assertFalse(by_title["The checkout loses a condition"]["below_line"])
+        self.assertEqual(model["reading_line"]["minimum"], 40)
+        self.assertGreater(model["reading_line"]["eligible"], 40)
+        work = tempfile.mkdtemp(prefix="report-reading-line-")
+        self.addCleanup(shutil.rmtree, work)
+        page.remember(model, work)
+        rendered = page.render(model)
+        self.assertIn("If you have more time", rendered)
+        self.assertIn('class="pt extra"', rendered)
+
+    def test_reading_budget_includes_noncleared_documentation_lines(self):
+        path = "docs/guide.html"
+        guide = os.path.join(os.path.dirname(__file__), "..", "guide.html")
+        with open(guide, encoding="utf-8") as f:
+            source = f.read()
+        repo = change(self, {SERVICE: OLD}, {SERVICE: NEW, path: source})
+        measured_facts = measured(repo)
+        model = check.build(measured_facts, judgement(), repo.path, shop())
+        code = next(f for f in measured_facts["files"] if f["path"] == SERVICE)
+        from facts import expand
+        code_lines = sum(len(expand(code[key]) - expand(code["spacing_" + side]) -
+                             expand(code["mechanical_" + side]) - expand(code["declaration_" + side]))
+                         for side, key in (("new", "added"), ("old", "removed")))
+        expected = len(source.splitlines()) + code_lines
+        self.assertEqual(model["reading_line"]["eligible"], expected)
+        self.assertEqual(model["reading_line"]["limit"], max(40, expected * 24 // 100))
+
+    def test_disproof_does_not_move_a_fault_below_the_line(self):
+        path = "server/gitlab.py"
+        source_path = os.path.join(os.path.dirname(__file__), "..", "scripts", "gitlab.py")
+        with open(source_path, encoding="utf-8") as f:
+            source = f.read()
+        repo = change(self, {}, {path: source})
+        decision = copy.deepcopy(judgement()["places"][0])
+        decision.update(title="The helper chooses a route", kind="decide",
+                        ranges=[{"path": path, "start": 1, "end": 30}], proof=[{"path": path, "line": 1}])
+        fault = copy.deepcopy(judgement()["places"][0])
+        fault.update(title="The helper misses a response", ranges=[{"path": path, "start": 31, "end": 70}],
+                     proof=[{"path": path, "line": 31}])
+        given = judgement()
+        given["places"] = [decision, fault]
+        given["skim_reasons"] = {"Desk": "The remaining helper code needs a skim."}
+        facts = measured(repo)
+        before = check.build(facts, given, repo.path, shop())
+        third = {"checks": [{"place": 2, "stamp": check.third_stamp(fault), "verdict": "wrong",
+                             "reason": "The caller already checks the response."}]}
+        after = check.build(facts, given, repo.path, shop(), third=third)
+        states = lambda model: {p["title"]: p["below_line"] for p in model["places"]}
+        self.assertEqual(states(before), {"The helper chooses a route": True, "The helper misses a response": False})
+        self.assertEqual(states(after), states(before))
+        self.assertEqual(after["counts"], before["counts"])
+
+    def test_a_large_new_file_keeps_its_required_place_above(self):
+        repo, given = reading_case(self, "dotnet.py")
+        model = check.build(measured(repo), given, repo.path, shop())
+        place = next(p for p in model["places"] if p["title"] == "The helper changes")
+        self.assertFalse(place["below_line"])
+
+    def test_flagged_checklist_place_is_not_folded(self):
+        repo, given = reading_case(self)
+        given["places"][0]["checklist"] = ["tests-off"]
+        given["checklist"]["tests-off"]["flag"] = True
+        model = check.build(measured(repo), given, repo.path, shop())
+        place = next(p for p in model["places"] if p["title"] == "The helper changes")
+        self.assertFalse(place["below_line"])
+
+    def test_check_plans_required_lines_and_records_the_reading_line(self):
+        repo, given = reading_case(self, "dotnet.py")
+        work = tempfile.mkdtemp(prefix="report-check-plan-")
+        self.addCleanup(shutil.rmtree, work)
+        scripts = os.path.join(os.path.dirname(__file__), "..", "scripts")
+        def run(script, *args):
+            return subprocess.run([sys.executable, os.path.join(scripts, script), *args],
+                                  capture_output=True, text=True, check=True).stdout
+        run("facts.py", "change", "--repo", repo.path, "--config", SHOP, "--out", work)
+        run("check.py", "plan", work)
+        with open(os.path.join(work, "check-plan.json"), encoding="utf-8") as f:
+            plan = json.load(f)
+        self.assertTrue(any(x["path"] == SERVICE and x["side"] == "old" for x in plan["required"]))
+        self.assertEqual(plan["large_new_files"], ["server/dotnet.py"])
+        with open(os.path.join(work, "first.json"), "w", encoding="utf-8") as f:
+            json.dump({"places": []}, f)
+        with open(os.path.join(work, "judgement.json"), "w", encoding="utf-8") as f:
+            json.dump(given, f)
+        run("check.py", work)
+        with open(os.path.join(work, "judgement.json"), encoding="utf-8") as f:
+            saved = json.load(f)["reading_line"]
+        self.assertEqual(saved["share"], 0.24)
+        self.assertEqual(saved["minimum"], 40)
+        self.assertEqual([x["required"] for x in saved["places"]], [True, True])
+
+
+class ReadingLineBrowser(InBrowser):
+    def test_folded_place_still_counts_in_the_verdict(self):
+        self.repo, given = reading_case(self)
+        steps = ("var extra=document.querySelector('.pt.extra');"
+                 "seen.push(extra.closest('details').open);"
+                 "[].forEach.call(document.querySelectorAll('#points .pt [data-effect=green]'),function(x){x.click()});"
+                 "word();extra.querySelector('[data-effect=red]').click();word();"
+                 "extra.querySelector('[data-effect=green]').click();word()")
+        self.assertEqual(self.open(steps, given), ["false", "Not known yet", "Do not approve yet", "You can approve"])

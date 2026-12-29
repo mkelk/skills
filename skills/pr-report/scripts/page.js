@@ -1,6 +1,6 @@
 (function(){
 var verdict=document.getElementById('verdict'),all=function(s,o){return [].slice.call((o||document).querySelectorAll(s))};
-var points=all('.pt'),settled=all('.st'),strip=all('[data-go]'),record=document.getElementById('record');
+var points=all('#points .pt'),extraPoints=all('.pt.extra'),settled=all('.st'),strip=all('[data-go]'),record=document.getElementById('record');
 var key='pr-report:'+verdict.dataset.repo+':'+verdict.dataset.key,version=verdict.dataset.version,current=0,saved={};
 var marks={green:'\u2713',red:'!',open:'?'};
 // Storage can be refused (a sandboxed viewer, a private window); the report then forgets on reload.
@@ -15,7 +15,7 @@ function show(i){current=Math.max(0,Math.min(points.length-1,i));points.forEach(
 function many(n,one,more){return n+' '+(n===1?one:more)}
 function draw(){
  var count={green:0,red:0,open:0},lists={red:[],open:[],green:[]},answered=0;
- points.forEach(function(p,i){
+ points.concat(extraPoints).forEach(function(p,i){
   var s=entry(p),stale=saved[p.id]&&!s,effect=null,text='';
   all('[data-effect]',p).forEach(function(b){var on=!!s&&s.choice===b.dataset.record;b.checked=on;
    b.nextElementSibling.textContent=on?marks[b.dataset.effect]:'';if(on){effect=b.dataset.effect;text=b.dataset.record}});
@@ -25,14 +25,16 @@ function draw(){
   var memo=p.querySelector('.memo');if(document.activeElement!==memo)memo.value=s&&s.note||'';
   var state=earlier?earlier+(effect?' It still counts until you answer again.':' Decide again.'):effect==='red'?'This stops the approval.':effect==='green'?'Settled. You can change your answer at any time.':effect?'Still open.':stale?'This point changed since you answered. Decide again.':'';
   p.querySelector('.state').textContent=state;
-  var b=strip[i];if(effect)b.dataset.s=effect;else delete b.dataset.s;b.querySelector('b').textContent=b.dataset.n+(effect?' '+marks[effect]:'');
+  var optional=p.classList.contains('extra'),b=strip[i];
+  if(!optional){if(effect)b.dataset.s=effect;else delete b.dataset.s;b.querySelector('b').textContent=b.dataset.n+(effect?' '+marks[effect]:'')}
   if(effect){count[effect]++;answered++}
   var note=s&&s.note?' Note: '+s.note:'';
   if(effect)lists[effect].push('- '+text+note+' ('+s.on+')');
   else lists.open.push('- Not answered: '+p.dataset.title+note);
  });
- var doubted=0;
+ var doubted=0,settledClear=0;
  settled.forEach(function(el){var s=saved[el.id],on=held_back(s);el.querySelector('input').checked=on;
+  if(!on)settledClear++;
   el.querySelector('.state').textContent=on&&!s.doubt?'In an earlier report you did not settle this. It stays open. Untick it when it is dealt with.':on&&!entry(el)?'You doubted this before the lines changed.':'';
   if(on){doubted++;lists.open.push('- Doubted: '+el.dataset.title+' ('+s.on+')')}});
  var earlier=document.getElementById('earlier'),list=earlier.querySelector('ul');list.textContent='';
@@ -41,22 +43,22 @@ function draw(){
   var li=document.createElement('li'),b=document.createElement('button');li.className='st2';b.type='button';b.dataset.drop=id;
   b.textContent='It is dealt with';li.textContent=(s.title||id)+(s.effect==='red'?': you said it must be fixed. ':': you left it open. ');li.appendChild(b);list.appendChild(li)});
  earlier.hidden=!list.firstChild;
- var open=points.length-count.green-count.red+doubted;
- var v=count.red?'red':open?'open':'green';
+ var open=points.length+extraPoints.length-count.green-count.red+doubted,red=count.red;
+ var v=red?'red':open?'open':'green';
  verdict.dataset.v=v;
  document.getElementById('lamp').textContent=marks[v];
  document.getElementById('word').textContent=v==='red'?'Do not approve yet':v==='green'?'You can approve':'Not known yet';
  document.getElementById('sub').textContent=
-  v==='red'?many(count.red,'point says','points say')+' something must be fixed.'+(open?' '+many(open,'point is','points are')+' still open.':''):
+  v==='red'?many(red,'point says','points say')+' something must be fixed.'+(open?' '+many(open,'point is','points are')+' still open.':''):
   v==='green'?'You settled every point and none must be fixed. This is your decision. It does not prove the code is free of faults.':
   answered||doubted?many(open,'point is','points are')+' still open. Nothing has stopped the approval so far.':
-  'You have '+many(points.length,'point','points')+' to settle. Start with the first, because it is the most likely to stop the approval.';
+  'You have '+many(points.length+extraPoints.length,'point','points')+' to settle. Start with the first, because it is the most likely to stop the approval.';
  var out=[];
  if(answered||doubted){
   out.push(document.getElementById('word').textContent+' (version '+version+')');
   [['red','Must be fixed before approval'],['open','Still open'],['green','Settled by you']].forEach(function(g){
    if(lists[g[0]].length)out.push('',g[1],lists[g[0]].join('\n'))});
-  if(settled.length-doubted)out.push('','Settled by Claude with proof and not doubted: '+(settled.length-doubted));
+  if(settledClear)out.push('','Settled by Claude with proof and not doubted: '+settledClear);
  }
  record.textContent=out.length?out.join('\n'):'You have answered nothing yet.';
 }

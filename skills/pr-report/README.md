@@ -10,7 +10,9 @@ can still trust that it got the attention it needed.
 
 The report sorts every changed line into three groups: read closely, skim, and can probably be approved unread. It
 asks a few questions with the answer already drafted and proven, and a fixed rule turns the answers into a verdict. Beside the verdict it shows about how many minutes the close reading takes (25 read-closely lines and 200 words of the points a minute); it is a time, not a risk score.
-A separate bug review lists likely bugs after another reader tries to disprove them, and names changed files its reading record did not open. It reads git history only and writes nothing to the code host.
+A separate bug review reads changed server and web files in bounded batches, taking long files in 300-line parts. Another reader tries to disprove its
+findings; the report lists likely bugs, folds warnings it found wrong with their reasons, and names files the reading
+records did not open. The report reads git history and writes nothing to the code host.
 
 **In pictures, with a real example: [the guide](https://mkelk.github.io/skills/skills/pr-report/guide.html)**: why it helps when
 reviewing is the bottleneck, how to try it with `npx skills add mkelk/skills --skill pr-report`, and a finished
@@ -25,7 +27,7 @@ report on a real Ghost change. It is one file that opens in any browser.
 - **Add-ons**: GitLab and GitHub for finding and linking a change; .NET and TypeScript for naming functions. Any other
   language still works, without function names. With .NET, a new migration's generated model and the model snapshot
   can be approved unread when they described the same database in the commit that made the migration. Changed
-  functions in any area are listed for web page code as well as server code; each needs a point or its own reason to skim. Places name function ranges. Comment-only and punctuation-only lines, C# attributes and plain C# properties are cleared. A new code file of 200 or more added lines needs at least one point, and the report says
+  functions in any area are listed for web page code as well as server code; each needs a point or its own reason to skim. Places name function ranges and list uses of their changed names elsewhere. Comment-only and punctuation-only lines, C# attributes and plain C# properties are cleared, except properties in request, response, DTO, model and filter classes or Models and Dtos folders. A new code file of 200 or more added lines needs at least one point, and the report says
   when one sensitive area takes in more than half of the change's code, because a word in its pattern may be the
   product's or company's name.
 - **One setup file per repository**, data only, committed as `.config/pr-report/config.json` so that the whole team
@@ -57,6 +59,15 @@ notice is beside them). Keep the guide true to this README when either changes.
 
 ## What to know
 
+- The report ranks places and draws a reading line at 24% of all non-cleared changed lines, at least 40.
+  Places past it fold under “If you have more time”; places holding rule-required lines stay above it. Questions in
+  the fold still need answers for the verdict, and an answer to fix something still stops approval. The check records
+  the line in `judgement.json`.
+- Each place lists whole-word uses of its changed names outside changed lines. Names under four characters or with more
+  than 30 uses show a count only; other names link up to five uses.
+- A fresh agent writes the judgement and page after `check.py plan` lists the functions and lines the check needs.
+  It starts after bug disproof, writes the page itself when there are no faults, and otherwise returns after the third
+  reader; a new agent takes over if the host cannot resume it. Per-stage token counts are kept when available.
 - For a GitLab merge request it can also read the description, review comments, approvals, pipeline result and closed
   issues, read-only, with a `read_api` key kept in Secrets (`PR_REPORT_GITLAB_KEY`), or from a saved file. Without
   either the report is made from code history alone and says so. See `references/gitlab.md`.

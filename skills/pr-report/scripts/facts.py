@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 from common import DIFF, VERSION, git, blob, bucket, placed, ranges, expand, rev, split_lines, listed
 from scan import CODE
 import dotnet, gitlab, hosts, keys, languages, setupfile
+import names as name_search
 
 LOGIC = ("backend", "frontend", "migration", "build", "instructions", "other")
 SPACING = ("backend", "frontend", "tests", "styles", "migration")
@@ -236,6 +237,25 @@ def spacing(hs, path):
     return old_same, new_same
 
 
+def plain_properties(path, lines):
+    if not path.lower().endswith(".cs"):
+        return []
+    prop = re.compile(r"^(?:(?:public|private|protected|internal|static|virtual|override|sealed|abstract|new|required)\s+)+[\w.<>,?\[\]]+\s+(\w+)\s*\{\s*(?:(?:get|set|init)\s*;\s*|(?:private|protected|internal)\s+(?:set|init)\s*;\s*)+\}\s*$")
+    found = []
+    for start, line in enumerate(lines):
+        if not re.match(r"^\s*(?:public|private|protected|internal|static|virtual|override|sealed|abstract|new|required)\b", line):
+            continue
+        for end in range(start, min(start + 10, len(lines))):
+            joined = " ".join(part.strip() for part in lines[start:end + 1])
+            match = prop.fullmatch(joined)
+            if match:
+                found.append((start + 1, end + 1, match.group(1)))
+                break
+            if "}" in lines[end] or ";" in lines[end] and "{" not in joined:
+                break
+    return found
+
+
 def mechanical(path, lines):
     """Return cosmetic lines separately from C# attributes and plain properties."""
     cs = path.lower().endswith(".cs")
@@ -259,19 +279,21 @@ def mechanical(path, lines):
                     re.match(r"(?:\[|(?:public|private|protected|internal|static|sealed|abstract|partial|class|struct|interface|enum|record)\b|(?:[\w<>\[\],.?]+\s+)+\w+\s*\()", following)):
                     attributes.update(range(start + 1, i + 2))
             i += 1
-    prop = re.compile(r"^(?:(?:public|private|protected|internal|static|virtual|override|sealed|abstract|new|required)\s+)+[\w.<>,?\[\]]+\s+\w+\s*\{\s*(?:(?:get|set|init)\s*;\s*|(?:private|protected|internal)\s+(?:set|init)\s*;\s*)+\}\s*$")
     properties = set()
     if cs:
-        for start, line in enumerate(lines):
-            if not re.match(r"^\s*(?:public|private|protected|internal|static|virtual|override|sealed|abstract|new|required)\b", line):
-                continue
-            for end in range(start, min(start + 10, len(lines))):
-                joined = " ".join(part.strip() for part in lines[start:end + 1])
-                if prop.fullmatch(joined):
-                    properties.update(range(start + 1, end + 2))
-                    break
-                if "}" in lines[end] or ";" in lines[end] and "{" not in joined:
-                    break
+        protected_folder = any(part.lower() in ("models", "dtos") for part in path.replace("\\", "/").split("/")[:-1])
+        classes = []
+        for index, line in enumerate(lines):
+            match = re.match(r"^\s*(?:(?:public|private|protected|internal|static|abstract|sealed|partial|new)\s+)*(?:class|record(?:\s+class)?)\s+(\w+)", line)
+            if match:
+                extent = declaration_range(lines, index)
+                if extent:
+                    classes.append((extent, match.group(1)))
+        for start, end, _ in plain_properties(path, lines):
+            enclosing = [(extent, name) for extent, name in classes if extent[0] <= start <= extent[1]]
+            nearest = min(enclosing, key=lambda item: item[0][1] - item[0][0])[1] if enclosing else ""
+            if not protected_folder and not re.search(r"(?:Request|Response|Dto|Model|Filter)$", nearest, re.I):
+                properties.update(range(start, end + 1))
     for number, line in enumerate(lines, 1):
         value = line.strip()
         if number in attributes or number in properties:
@@ -696,7 +718,7 @@ def collect(repo, target, rules, ends=None):
 
     removed_conditions, removed_tests, checklist_hits = [], [], collections.defaultdict(list)
     gone_names = {}
-    pieces, unplaced, not_named = [], [], []
+    pieces, named_pieces, unplaced, not_named = [], [], [], []
     moved = moved_lines(repo, base, head)
     loosened = rules["removed"]
     for f in files:
@@ -797,6 +819,7 @@ def collect(repo, target, rules, ends=None):
                 f["functions"] = {k: ranges(v) for k, v in found.items()}
         if f["bucket"] in ("backend", "frontend") and lang.names(f["path"]):
             found_pieces = changed_pieces(repo, lang, base, head, f, real_new, gone_old)
+            named_pieces.extend(found_pieces)
             if not set(f["areas"]) & sensitive_ids:
                 def is_function(piece):
                     if piece["name"] == "(top of file)":
@@ -854,6 +877,41 @@ def collect(repo, target, rules, ends=None):
         "first": min((r["date"] for r in rows), default=None), "last": max((r["date"] for r in rows), default=None),
     }
     last_day = [r for r in rows if r["date"] == info["last"]]
+    changed_names = collections.defaultdict(lambda: {"old": set(), "new": set()})
+    for piece in named_pieces:
+        name = re.sub(r" \(line \d+(?: before)?\)$", "", piece["name"])
+        if re.fullmatch(r"[A-Za-z_]\w*", name):
+            for side in ("old", "new"):
+                changed_names[(piece["path"], name)][side].update(expand(piece[side]))
+    for f in files:
+        if f["bucket"] not in ("backend", "frontend") or f["binary"]:
+            continue
+        for side, sha, path, key in (("old", base, f["old_path"], "removed"), ("new", head, f["path"], "added")):
+            source = blob(repo, sha, path) or []
+            changed = expand(f[key])
+            for start, end, name in plain_properties(path, source):
+                changed_names[(f["path"], name)][side].update(changed & set(range(start, end + 1)))
+            if path.lower().endswith((".ts", ".tsx")):
+                type_ranges, function_ranges = [], []
+                for index, line in enumerate(source):
+                    if languages.TYPE.match(line):
+                        extent = declaration_range(source, index)
+                        if extent:
+                            type_ranges.append(extent)
+                    elif lang.declared(line):
+                        extent = declaration_range(source, index)
+                        if extent:
+                            function_ranges.append(extent)
+                for number in changed:
+                    if number < 1 or number > len(source):
+                        continue
+                    match = re.match(r"^\s*(?:(?:public|private|protected|readonly|static|abstract)\s+)*(\w+)\??\s*:\s*[^=;]+[;,]\s*$", source[number - 1])
+                    if (match and any(a <= number <= b for a, b in type_ranges)
+                            and not any(a <= number <= b for a, b in function_ranges)):
+                        changed_names[(f["path"], match.group(1))][side].add(number)
+    named = [{"path": path, "name": name, "old": ranges(sides["old"]), "new": ranges(sides["new"])}
+             for (path, name), sides in sorted(changed_names.items()) if sides["old"] or sides["new"]]
+    uses = name_search.search(repo, head, rules, files, [item["name"] for item in named])
     stale = stale_docs(repo, rules, head, gone_names)
     for item in rules["checklist"]:
         if item.get("stale_docs") and stale:
@@ -867,7 +925,7 @@ def collect(repo, target, rules, ends=None):
         "removed_conditions": removed_conditions, "removed_tests": removed_tests,
         "keys": [h for f in files for h in f["keys"]],
         "stale_docs": stale,
-        "pieces": pieces,
+        "pieces": pieces, "changed_names": named, "name_uses": uses,
         "checklist_hits": checklist_hits,
         "programs": dotnet.programs(repo, head, rules, files) if net else own_programs(rules, files),
         "database": dotnet.database_steps(repo, head, files) if net else
@@ -1130,9 +1188,12 @@ def set_aside(out, facts):
         was = None
     if was == (facts["change"]["base"], facts["change"]["head"]):
         return
-    for name in ("first.json", "second.json", "judgement.json", "third.json", "third-input.json", "readings.json",
-                 "first.sealed.json", "second.sealed.json", "bug-review.json", "bug-reads.json",
-                 "bug-disproof.json", "bug-disproof-input.json"):
+    kept = ["first.json", "second.json", "judgement.json", "third.json", "third-input.json", "readings.json",
+            "first.sealed.json", "second.sealed.json", "bug-review.json", "bug-reads.json", "bug-batches.json",
+            "bug-disproof.json", "bug-disproof-input.json", "check-plan.json", "stage-tokens.json"]
+    kept.extend(name for name in os.listdir(out)
+                if re.fullmatch(r"bug-batch-\d+(?:-reads|-retry|-retry-files)?\.json", name))
+    for name in kept:
         path = os.path.join(out, name)
         if os.path.exists(path):
             os.replace(path, "%s.earlier-%s.json" % (path[:-5], was[1][:10] if was else "unknown"))

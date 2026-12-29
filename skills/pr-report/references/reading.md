@@ -57,7 +57,7 @@ person decides and shows the reason beside it. The place stays, and its lines st
 ## Your reading
 
 Before `first.json` is handed in, read nothing from the second reader (`second.json`, `second.sealed.json`),
-the bug review (`bug-review.json`, `bug-reads.json`, `bug-disproof-input.json`, `bug-disproof.json`) or an
+the bug review (any `bug-*.json` file) or an
 earlier report (`*.earlier-*.json`, `places.json`, `report-*.html`). Read `<work folder>/candidates.md`, the team's
 notes first, then the change itself (`git diff <base> <head> -- <path>`) for every changed server and web page function
 in any area, every server file in a sensitive or database area, and every file the checklist points at. Each changed
@@ -75,13 +75,27 @@ line, records `first.json` as it is, and only then opens `second.json`. Do not c
 
 ## The judgement
 
+This section is for a fresh agent. Read `check-plan.json`, the opened `first.json` and `second.json`, `facts.json` and
+`candidates.md` from the work folder, then the code at the recorded commits as needed. `check-plan.json` lists the
+functions, changed lines, rule-required ranges and checklist hits the check needs; use it before writing the judgement.
+Do not read later history or the separate bug review. Write the judgement and run
+`python3 <skill>/scripts/check.py <work folder>`; the check records `reading_line` in `judgement.json`. If the
+judgement has no fault place, run `python3 <skill>/scripts/page.py <work folder>` yourself. Otherwise, after the
+independent third reader finishes, resume this agent, or start a fresh agent with the same inputs and `third.json` if
+resuming is unavailable, to run the page. Fix a refusal without changing the readers' lists or measured facts. When `page.py` succeeds, reply
+with the lines it printed. The parent replaces `<skill>` with this skill's folder
+before giving you this section.
+
 At most ten places in `judgement.json`. Every place in `first.json` and every finding in `second.json` ends up in a
 place (they share lines) or in `dropped` with a reason. A second finding whose range takes in no changed line shares
 none: keep it by its number in the place's `second` list, or drop it; the page names such a range under "Worth
 knowing". For a place whose lines did not change since `judgement.earlier-*.json`, copy its question and options word
 for word, so the person's answer is still theirs.
 
-Order places by what would most likely stop an approval. Each has a `kind`:
+Order places by what would most likely stop an approval. The check ranks those both readers named first, then faults,
+decisions and settled places, preserving their order within each rank. It puts the reading line at 24% of all non-cleared
+changed lines, at least 40 lines. A place holding rule-required lines stays above it. Other places past
+it fold under "If you have more time". Questions in that fold still count in the fixed verdict. Each has a `kind`:
 
 - `settled`: reading the code answers it. No test is run, so a test is never what settles it. Give the answer and its
   `proof`. No question. The person may doubt it.
@@ -112,9 +126,7 @@ effect in the label. For the docs question (`stale_docs`), open the docs lines `
 describe the old way; flag it when they do. A checklist item you flag belongs in the `checklist` list of the place that covers it; one that
 no place covers becomes a point of its own.
 
-Write every text by `references/writing.md`: whole sentences that start with who does what, the finding stated
-outright, and code names only after the plain words. Plain text only (backticks for code names). No other keys are
-accepted.
+Write every text by `<skill>/references/writing.md`. Use plain text only (backticks for code names). No other keys are accepted.
 
 ```json
 {
