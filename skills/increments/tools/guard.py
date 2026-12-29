@@ -1138,7 +1138,9 @@ def calls_grant(command, depth=0):
     for words in cmds:
         vals = [w[1] for w in words]
         for i, v in enumerate(vals):
-            if os.path.basename(v) == "guard.py" and "grant" in vals[i + 1:]:
+            # a word the shell fills in later ($G, `...`) may be grant, so it is held too
+            if os.path.basename(v) == "guard.py" and ("grant" in vals[i + 1:]
+                                                     or any(re.search(r"[$`]", x) for x in vals[i + 1:])):
                 return True
             if " " in v and calls_grant(v, depth + 1):
                 return True
@@ -1353,6 +1355,9 @@ def explain(copy, command):
     if GRANTS_NAME in command:
         return {"verdict": "never", "words": "Only the captain's yes makes or ends a grant.", "source": GRANTS_NAME,
                 "read_as": None}
+    if calls_grant(command):
+        return {"verdict": "ask", "words": "This command makes a grant; only the captain's yes makes one.",
+                "source": "grant", "grant_entries": [], "host": None, "read_as": None}
     r = reading(command, copy, ref, copy)
     segs = r.forms
     session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
@@ -1409,7 +1414,7 @@ def main():
              "Do not read or write the file by hand." % GRANTS_NAME)
     session = event.get("session_id", "")
     pending = []  # reasons this call waits for the captain's yes; asked after every stop has been checked
-    if command.strip() and (calls_grant(command) or ("guard" in command and "grant" in command)):
+    if command.strip() and calls_grant(command):
         pending.append(grant_ask_words(command, session))
     try:
         check(event, command, session, pending)
