@@ -668,6 +668,25 @@ class AskAndGrantTests(unittest.TestCase):
         self.explain(self.a, STATUS)
         self.assertFalse(os.path.exists(self.state))
 
+    # only a command that runs guard.py grant is a grant; the words alone are not
+    HARMLESS = ("python3 prepare.py --note 'the guard must not hold a grant for this story'",
+                "grep -n grant tools/increments/guard.py", "sed -n 1400,1420p tools/increments/guard.py",
+                "echo guard grant")
+    REAL = ("python3 tools/increments/guard.py grant --host h",
+            "cd tools/increments && python3 guard.py grant --host h",
+            "bash -c 'python3 guard.py grant --host h'",
+            "bash <<EOF\npython3 guard.py grant --host h\nEOF")
+
+    def test_harmless_commands_naming_guard_and_grant_go(self):
+        for cmd in self.HARMLESS:
+            self.went(self.hook(self.a, cmd))
+            self.assertEqual(self.explain(self.a, cmd)["verdict"], "go", cmd)
+
+    def test_real_grant_calls_stay_held(self):
+        for cmd in self.REAL:
+            self.asked(self.hook(self.a, cmd))
+            self.assertEqual(self.explain(self.a, cmd)["verdict"], "ask", cmd)
+
 
 
 class ExplainTests(unittest.TestCase):
