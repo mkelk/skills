@@ -911,7 +911,7 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
             (disproved if verdict["verdict"] == "wrong" else findings).append(row)
     return {
         "bug_review_ran": bug is not None, "bug_findings": findings, "bug_disproved": disproved, "bug_unread": unread_bug,
-        "bug_batched": bug_scope is not None, "bug_disproof_missing": disproof_gap,
+        "bug_batched": bug_scope is not None, "bug_scope_files": bool(bug_scope), "bug_disproof_missing": disproof_gap,
         "change": change, "totals": {"lines": total, "files": len(files)}, "counts": counts, "whole": whole,
         "untested": facts["radar"]["proof"]["level"] == "high",
         "small": small, "title": text(judgement["title"], "title", 160),
@@ -966,8 +966,8 @@ def checked(work):
         # Kept from when facts.py ran: the key is not needed, and not wanted, to make the page.
         facts["gitlab"] = stored.get("gitlab")
         bug = read("bug-review.json") if os.path.exists(os.path.join(work, "bug-review.json")) else None
-        # The file is read and validated once, by the validator that disproof-check uses, so malformed JSON cannot stop
-        # the page after the one retry and the report judges the same bytes the command accepted.
+        # The validator that disproof-check uses judges the file here, so malformed JSON cannot stop the page after the
+        # one retry; build validates the parsed result again to get the checks by id.
         disproof, disproof_gap = None, None
         if bug is not None:
             disproof, problem = bug_review.disproof_result(work)

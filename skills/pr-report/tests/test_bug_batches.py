@@ -444,6 +444,8 @@ class BugWindowDefects(unittest.TestCase):
         self.assertEqual(planned[0]["files"][0]["read"]["new"], [[1, 18]])
         # The edit belongs to outer, so outer is the changed name whose callers are listed; inner did not change.
         self.assertEqual({x["name"] for x in found["changed_names"] if x["path"] == WEB}, {"outer"})
+        # The summary of the code file names the same function, so saved points match the changed-function list.
+        self.assertEqual(list(next(f for f in found["files"] if f["path"] == WEB)["functions"]), ["outer"])
 
     def test_a_binary_file_is_not_treated_as_cleared_and_stays_in_the_unopened_list(self):
         found, planned = self.plan({WEB: "\x00\x01\x02\n"}, {WEB: "\x00\x01\x03\n"})

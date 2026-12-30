@@ -132,3 +132,17 @@ class DisproofGate(unittest.TestCase):
         self.assertIsNone(bug_review.disproof_problem(self.work))
         model = check.checked(self.work)
         self.assertEqual([x["verdict"] for x in model["bug_findings"]], ["confirmed"])
+
+    def test_two_findings_with_one_id_are_refused_even_with_a_check_for_the_id(self):
+        twin = dict(self.FINDING, what_goes_wrong="The order is stored twice.")
+        bug_review.save(self.work, "bug-review.json", {"findings": [self.FINDING, twin]})
+        self.check_file()
+        self.assertEqual(bug_review.disproof_problem(self.work), "finding B1-1-F01 appears more than once in the review")
+
+    def test_a_review_with_no_batched_files_says_no_file_needed_the_separate_review(self):
+        model = check.build(measured(self.repo), judgement(), self.repo.path, shop(), bug={"findings": []},
+                            disproof={"checks": []}, bug_scope=set())
+        page.remember(model, self.work)
+        rendered = page.render(model)
+        self.assertIn("No changed file needed the separate bug review.", rendered)
+        self.assertNotIn("The file-reading record includes", rendered)

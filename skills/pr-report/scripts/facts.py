@@ -353,10 +353,6 @@ def declaration(lang, lines, number):
     return -1, "(top of file)"
 
 
-def function_of(lang, lines, number):
-    return declaration(lang, lines, number)[1]
-
-
 def same_declarations(lang, old, new):
     """{old index: new index} for the declarations of a file that are the same one before and after."""
     index = lambda text: [(i, lang.declared(line), line.strip()) for i, line in enumerate(text) if lang.declared(line)]
@@ -845,9 +841,9 @@ def collect(repo, target, rules, ends=None):
                 not_named.append(f["path"])
             elif f["status"] != "D":
                 text = blob(repo, head, f["path"]) or []
-                found = collections.defaultdict(list)
+                found, memo = collections.defaultdict(list), {}
                 for n in real_new:
-                    found[function_of(lang, text, n)].append(n)
+                    found[enclosing(lang, text, n, memo)[1]].append(n)
                 f["functions"] = {k: ranges(v) for k, v in found.items()}
         f["extents"] = {"new": [], "old": []}
         if f["bucket"] in ("backend", "frontend") and not f["binary"] and lang.names(f["path"]):

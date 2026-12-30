@@ -762,8 +762,11 @@ def body(m):
         out.append('<section><h3>Files not opened for the bug review</h3><p>The file-reading record does not show these changed files. The bug review may be incomplete.</p><ul>%s</ul></section>' %
                    "".join('<li><code>%s</code></li>' % e(path) for path in m["bug_unread"]))
     else:
-        scope = "every changed server and web page file in the bug review" if m["bug_batched"] else "every changed file"
-        out.append('<p>The file-reading record includes %s. This record cannot prove the reader understood each file.</p>' % scope)
+        if m["bug_batched"] and not m["bug_scope_files"]:
+            out.append('<p>No changed file needed the separate bug review.</p>')
+        else:
+            scope = "every changed server and web page file in the bug review" if m["bug_batched"] else "every changed file"
+            out.append('<p>The file-reading record includes %s. This record cannot prove the reader understood each file.</p>' % scope)
     out.append(gitlab_section(m["gitlab"], c["head"]))
     out.append('<section id="earlier" hidden><h2>Answers from an earlier report whose point is gone</h2><p class="sub">Each one '
                'stays open until you say it is dealt with.</p><ul class="settled"></ul></section>')

@@ -548,6 +548,8 @@ def validate_disproof(findings, value):
             return None, "check %s needs a reason of 1 to 400 characters" % ident
         checks[ident] = item
     ids = [f["id"].strip() if isinstance(f.get("id"), str) else f.get("id") for f in findings]
+    if len(set(ids)) != len(ids):
+        return None, "finding %s appears more than once in the review" % sorted({i for i in ids if ids.count(i) > 1}, key=str)[0]
     if set(checks) - set(ids):
         return None, "check %s names a finding that is not in the review" % sorted(set(checks) - set(ids))[0]
     if set(ids) - set(checks):
