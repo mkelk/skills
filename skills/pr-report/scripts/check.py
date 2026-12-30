@@ -888,10 +888,11 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
         checks = {}
         for item in disproof["checks"]:
             shape(item, ("id", "stamp", "verdict", "reason"), "bug disproof", ("id", "stamp", "verdict", "reason"))
-            if item["id"] in checks or item["verdict"] not in ("confirmed", "not_confirmed", "wrong"):
+            ident = item["id"].strip() if isinstance(item["id"], str) else item["id"]
+            if ident in checks or item["verdict"] not in ("confirmed", "not_confirmed", "wrong"):
                 raise Refused("bug disproof has duplicate ids or an invalid verdict")
             text(item["reason"], "bug disproof reason", 400)
-            checks[item["id"]] = item
+            checks[ident] = item
         seen = set()
         for item in bug["findings"]:
             shape(item, ("id", "path", "side", "start", "end", "function", "what_goes_wrong", "seriousness"),
@@ -978,15 +979,18 @@ def checked(work):
         # Kept from when facts.py ran: the key is not needed, and not wanted, to make the page.
         facts["gitlab"] = stored.get("gitlab")
         bug = read("bug-review.json") if os.path.exists(os.path.join(work, "bug-review.json")) else None
-        disproof = read("bug-disproof.json") if os.path.exists(os.path.join(work, "bug-disproof.json")) else None
-        disproof_gap = None
+        # The same validation as bug_review.py disproof-check decides, once, whether the file is read at all; a file it
+        # refuses is never parsed here, so malformed JSON cannot stop the page after the one retry.
+        disproof, disproof_gap = None, None
         if bug is not None:
             problem = bug_review.disproof_problem(work)
             if problem and not bug_review.disproof_retried(work):
                 raise Refused("the independent bug disproof pass is refused: %s; run bug_review.py disproof-check, "
                               "then disproof-retry once" % problem)
             if problem:
-                disproof, disproof_gap = None, problem
+                disproof_gap = problem
+            else:
+                disproof = read("bug-disproof.json")
         bug_reads = read("bug-reads.json") if os.path.exists(os.path.join(work, "bug-reads.json")) else None
         bug_scope = None
         if os.path.exists(os.path.join(work, "bug-batches.json")):

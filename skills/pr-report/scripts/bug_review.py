@@ -38,7 +38,11 @@ def changed_windows(extents, lines, anchors=()):
 
 
 def cleared_entirely(f):
+    """True when the rules clear every changed line. A binary file has no text lines to clear, so it stays in scope
+    and is listed as unopened."""
     from common import expand
+    if f["binary"]:
+        return False
     cleared = set()
     for side, key in (("new", "added"), ("old", "removed")):
         every = {(side, n) for n in expand(f[key])}
@@ -49,41 +53,49 @@ def cleared_entirely(f):
     return True
 
 
+def bounded(span, line):
+    """A window of at most CONTEXT_LINES lines inside span that holds the cited line."""
+    start, end = max(1, span[0]), span[1]
+    if end - start + 1 > CONTEXT_LINES:
+        start = min(max(start, line - CONTEXT_LINES // 2), end - CONTEXT_LINES + 1)
+        end = start + CONTEXT_LINES - 1
+    return start, end
+
+
 def context_windows(facts, f, new_lines, own):
     """Direct callers and callees of the changed functions, from the uses list of changed names. A caller is the
-    function holding a listed use of a changed name; a callee is the changed function of another changed name that is
-    used inside a changed function here."""
+    function holding a listed use of a changed name; a callee is each changed function of another changed name (in
+    any file, overloads included) that is used inside a changed function here. The uses list names no file for a
+    name, so every changed definition of that name is a candidate and each window says which file it is in."""
     extents = [e for e in f.get("extents", {}).get("new", []) if any(e[0] <= n <= e[1] for n in new_lines)]
     names = facts.get("changed_names", [])
-    mine = [x["name"] for x in names if x["path"] == f["path"] and set(new_lines) & _expand(x["new"])]
+    mine = {x["name"] for x in names if x["path"] == f["path"] and set(new_lines) & _expand(x["new"])}
     uses = facts.get("name_uses", {})
     found = []
-    for name in mine:
+    for name in sorted(mine):
         for use in uses.get(name, {}).get("uses", []):
             span = use.get("function") or [use["line"] - MARGIN, use["line"] + MARGIN]
-            found.append({"path": use["path"], "start": span[0], "end": span[1], "why": "caller of " + name})
+            found.append((use["path"],) + bounded(span, use["line"]) + ("caller of " + name,))
     for x in names:
-        if x["name"] in mine:
+        if x["path"] == f["path"] and x["name"] in mine:
             continue
-        definition = next((p["function_range"] for p in facts.get("pieces", []) if p["path"] == x["path"]
-                           and p["range_side"] == "new" and p["function_range"]
-                           and p["name"].split(" (line")[0] == x["name"]), None)
-        if not definition:
+        if not any(use["path"] == f["path"] and any(a <= use["line"] <= b for a, b in extents)
+                   for use in uses.get(x["name"], {}).get("uses", [])):
             continue
-        for use in uses.get(x["name"], {}).get("uses", []):
-            if use["path"] == f["path"] and any(a <= use["line"] <= b for a, b in extents):
-                found.append({"path": x["path"], "start": definition[0], "end": definition[1], "why": "callee " + x["name"]})
-                break
-    out = []
-    for item in found:
-        if item["end"] - item["start"] + 1 > CONTEXT_LINES:
-            item["end"] = item["start"] + CONTEXT_LINES - 1
-        item["start"] = max(1, item["start"])
-        if item["path"] == f["path"] and any(a <= item["start"] and item["end"] <= b for a, b in own):
+        for piece in facts.get("pieces", []):
+            if (piece["path"] == x["path"] and piece["range_side"] == "new" and piece["function_range"]
+                    and piece["name"].split(" (line")[0] == x["name"]):
+                span = piece["function_range"]
+                found.append((x["path"],) + bounded(span, span[0]) + ("callee %s in %s" % (x["name"], x["path"]),))
+    merged = {}
+    for path, start, end, why in found:
+        if path == f["path"] and any(a <= start and end <= b for a, b in own):
             continue
-        if item not in out:
-            out.append(item)
-    return out[:CONTEXT_WINDOWS]
+        merged.setdefault((path, start, end), [])
+        if why not in merged[path, start, end]:
+            merged[path, start, end].append(why)
+    return [{"path": path, "start": start, "end": end, "why": ", ".join(whys)}
+            for (path, start, end), whys in list(merged.items())[:CONTEXT_WINDOWS]]
 
 
 def _expand(rs):
@@ -151,25 +163,31 @@ def stamp(finding):
     return hashlib.sha256(json.dumps(finding, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def read_chunks(facts, batch_entry, f, side, sha, lines, before):
-    """The ordered chunks of one read: (header, first line, last line, lines of that file). A batch reader gets the
-    changed functions with their margin, then the direct callers and callees, each cut into parts of at most 300 lines.
-    A read with no batch takes the whole file."""
-    source = f["old_path"] if side == "old" else f["path"]
-    if batch_entry is None or "read" not in batch_entry:
-        spans = [(source, [1, len(lines)], "", lines)]
+def plan_chunks(entry, side, count, before):
+    """The ordered parts of one read as (file, first line, last line, why); a file of None is the one being read.
+    A batch reader gets the changed functions with their margin, then the direct callers and callees (on the
+    new side), each cut into parts of at most 300 lines. A read with no batch takes the whole file."""
+    if entry is None or "read" not in entry:
+        spans = [(None, a, b, "") for a, b in ([[1, count]] if count else [])]
     else:
-        spans = [(source, [a, min(b, len(lines))], "", lines) for a, b in batch_entry["read"][side]]
-        if not before:
-            for item in batch_entry.get("context", []):
-                text = blob(facts["repo"], sha, item["path"])
-                if text is not None and item["start"] <= len(text):
-                    spans.append((item["path"], [item["start"], min(item["end"], len(text))], item["why"], text))
-    chunks = []
-    for name, (a, b), why, text in spans:
-        for start in range(a, b + 1, PART_LINES):
-            chunks.append((name, start, min(b, start + PART_LINES - 1), why, text))
-    return chunks
+        spans = [(None, a, min(b, count), "") for a, b in entry["read"][side] if a <= count]
+        if side == "new" and not before:
+            spans += [(item["path"], item["start"], item["end"], item["why"]) for item in entry.get("context", [])]
+    return [(name, start, min(b, start + PART_LINES - 1), why)
+            for name, a, b, why in spans for start in range(a, b + 1, PART_LINES)]
+
+
+def needed_sides(entry, f):
+    """The sides a batch reader must finish before the file counts as opened: the head side when the file still
+    exists, the base side when the batch assigns removed or changed lines."""
+    return [side for side in ("new", "old")
+            if (side == "new" and f["status"] != "D") or (side == "old" and f["status"] != "A" and (entry["old"] or f["status"] == "D"))]
+
+
+def side_source(facts, f, side):
+    path = f["old_path"] if side == "old" else f["path"]
+    sha = facts["change"]["base" if side == "old" else "head"]
+    return sha, blob(facts["repo"], sha, path)
 
 
 def read_file(work, path, before=False, batch=None, part=1):
@@ -187,12 +205,10 @@ def read_file(work, path, before=False, batch=None, part=1):
     if f is None or f["binary"]:
         raise ValueError("The changed file is missing or binary; it cannot be read as text.")
     side = "old" if before or f["status"] == "D" else "new"
-    source = f["old_path"] if side == "old" else path
-    sha = facts["change"]["base" if side == "old" else "head"]
-    lines = blob(facts["repo"], sha, source)
+    sha, lines = side_source(facts, f, side)
     if lines is None:
         raise ValueError("The file cannot be read at the recorded commit.")
-    chunks = read_chunks(facts, entry, f, side, sha, lines, before)
+    chunks = plan_chunks(entry, side, len(lines), before)
     total = len(chunks)
     if not 1 <= part <= max(1, total):
         raise ValueError("Part must be between 1 and %d." % max(1, total))
@@ -207,20 +223,37 @@ def read_file(work, path, before=False, batch=None, part=1):
         if part > next_part:
             raise ValueError("Read part %d next." % next_part)
         if chunks:
-            name, start, end, why, text = chunks[part - 1]
+            name, start, end, why = chunks[part - 1]
+            text = lines if name is None else blob(facts["repo"], sha, name) or []
+            name = name or (f["old_path"] if side == "old" else path)
             hits = {x["line"] for x in keys.scan(name, dict(enumerate(text, 1)))}
-            print("== %s lines %d-%d%s ==" % (name, start, end, " (%s)" % why if why else ""))
-            for number in range(start, end + 1):
+            print("== %s lines %d-%d%s ==" % (name, start, min(end, len(text)), " (%s)" % why if why else ""))
+            for number in range(start, min(end, len(text)) + 1):
                 line = text[number - 1]
                 shown = keys.hide(name, line)
                 print("%d: %s" % (number, keys.HIDDEN if number in hits and shown == line else shown))
-        print("Part %d of %d; %d parts remain." % (part, total, total - part))
+        else:
+            print("This batch assigns no part of this file on this side.")
+        print("Part %d of %d; %d parts remain." % (part, total, max(0, total - part)))
         sys.stdout.flush()
-        parts[key] = max(parts.get(key, 0), part)
+        parts[key] = max(parts.get(key, 0), part if chunks else 0)
         save(work, parts_name, parts)
     # A broken output pipe must not count as a file the reviewer received.
-    if part == total and (not before or f["status"] == "D"):
-        record_read(work, path, sha, batch)
+    if part != max(1, total):
+        return
+    if entry is None:
+        if not before or f["status"] == "D":
+            record_read(work, path, sha, batch)
+        return
+    for other in needed_sides(entry, f):
+        if other == side:
+            continue
+        other_sha, other_lines = side_source(facts, f, other)
+        other_total = len(plan_chunks(entry, other, len(other_lines or []), False))
+        if parts.get(json.dumps([batch, path, other, other_sha]), 0) < other_total:
+            return
+    if side in needed_sides(entry, f):
+        record_read(work, path, facts["change"]["base" if f["status"] == "D" else "head"], batch)
 
 
 def batches(work):
@@ -506,21 +539,22 @@ def disproof_problem(work):
     for number, item in enumerate(value["checks"], 1):
         if not isinstance(item, dict) or set(item) != {"id", "stamp", "verdict", "reason"}:
             return "check %d must hold exactly id, stamp, verdict and reason" % number
-        if not isinstance(item["id"], str) or item["id"] in checks:
+        ident = item["id"].strip() if isinstance(item["id"], str) else ""
+        if not ident or ident in checks:
             return "check %d has a missing or duplicate id" % number
         if item["verdict"] not in VERDICTS:
             return "check %s needs a verdict of confirmed, not_confirmed or wrong" % item["id"]
         if not isinstance(item["reason"], str) or not item["reason"].strip() or len(item["reason"]) > 400:
             return "check %s needs a reason of 1 to 400 characters" % item["id"]
-        checks[item["id"]] = item
-    ids = [f.get("id") for f in findings]
+        checks[ident] = item
+    ids = [f["id"].strip() if isinstance(f.get("id"), str) else f.get("id") for f in findings]
     if set(checks) - set(ids):
         return "check %s names a finding that is not in the review" % sorted(set(checks) - set(ids))[0]
     if set(ids) - set(checks):
         return "finding %s has no check" % sorted(set(ids) - set(checks))[0]
     for finding in findings:
-        if checks[finding["id"]]["stamp"] != stamp(finding):
-            return "check %s does not carry its finding's stamp" % finding["id"]
+        if checks[finding["id"].strip()]["stamp"] != stamp(finding):
+            return "check %s does not carry its finding's stamp" % finding["id"].strip()
     return None
 
 

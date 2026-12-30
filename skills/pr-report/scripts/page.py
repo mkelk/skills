@@ -740,13 +740,16 @@ def body(m):
                      "unchecked": "No disproof reader checked it."}.get(finding["verdict"], "The disproof reader could not refute it.")
             rows.append('<li><h3>%s</h3><p>%s</p><p>%s · %s · %s</p><p>%s %s</p></li>' %
                         (e(finding["function"]), t(finding["what"]), e(level), a(finding["url"], label),
-                         e(state), e(finding["reason"]), ""))
-        gap = ('<p class="warn">The independent disproof pass is still missing after one retry (%s). No second reader tried to '
-               'prove these findings wrong.</p>' % e(m["bug_disproof_missing"])) if m["bug_disproof_missing"] else ""
-        none = ('<p>The review found no likely bugs, but the disproof pass is missing.</p>' if m["bug_disproof_missing"]
+                         e(state), "" if finding["verdict"] == "unchecked" else e(finding["reason"]), ""))
+        missing = m["bug_disproof_missing"]
+        gap = ('<p class="warn">No usable disproof result came back, even after one retry (%s). These findings are unchecked: '
+               'no second reader tried to prove them wrong.</p>' % e(missing)) if missing else ""
+        none = ('<p>The review found no likely bugs, but the disproof pass is still missing after one retry.</p>' if missing
                 else '<p>The review found no likely bugs that survived disproof.</p>')
-        out.append('<section><h2>Likely bugs</h2><p class="sub">A separate reader looked for bugs, then another tried to disprove each finding. These findings do not change the verdict.</p>%s%s</section>' %
-                   (gap, '<ul class="settled">%s</ul>' % "".join(rows) if rows else none))
+        sub = ("A separate reader looked for bugs. These findings do not change the verdict." if missing else
+               "A separate reader looked for bugs, then another tried to disprove each finding. These findings do not change the verdict.")
+        out.append('<section><h2>Likely bugs</h2><p class="sub">%s</p>%s%s</section>' %
+                   (sub, gap, '<ul class="settled">%s</ul>' % "".join(rows) if rows else none))
         if m["bug_disproved"]:
             rows = []
             for finding in m["bug_disproved"]:

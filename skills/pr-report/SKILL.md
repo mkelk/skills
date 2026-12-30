@@ -77,7 +77,7 @@ with it through `--config`, as the script prints.
    replied yet, wait for it. If it replied without sealing, `open --unsealed` opens its list, and the page says that it
    was not sealed. The page is refused without `first.json`, with a `second.json` that `readers.py` did not open, and
    with either list changed since: `readers.py restore <work folder>` puts both back.
-5. Wait until `bug-disproof.json` is written and `bug_review.py disproof-check` accepts it (one retry with `disproof-retry`; the page says when it is still missing). Run `python3 <skill>/scripts/check.py plan <work folder>` before writing the judgement. Start a fresh agent with
+5. Wait until `bug-disproof.json` is written and `bug_review.py disproof-check` accepts it. If it is refused, run `disproof-retry` once and start the disproof reader again; when that retry ends without a valid file, go on anyway, and the page says the disproof pass is still missing. Run `python3 <skill>/scripts/check.py plan <work folder>` before writing the judgement. Start a fresh agent with
    only the work folder, repository path and "The judgement" in `references/reading.md`; it puts the two lists together
    in `judgement.json`, then runs `check.py <work folder>` to check it and record the reading line. It follows the
    judgement section and `references/writing.md`. If there is no fault place, it runs `page.py` itself.

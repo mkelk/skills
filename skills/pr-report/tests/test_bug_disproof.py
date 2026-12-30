@@ -106,7 +106,25 @@ class DisproofGate(unittest.TestCase):
         self.assertEqual(model["bug_findings"][0]["verdict"], "unchecked")
         page.remember(model, self.work)
         rendered = page.render(model)
-        self.assertIn("still missing after one retry", rendered)
+        self.assertIn("No usable disproof result came back, even after one retry", rendered)
+        self.assertNotIn("then another tried to disprove", rendered)
         self.assertIn("No disproof reader checked it.", rendered)
         self.check_file()
         self.assertIsNone(check.checked(self.work)["bug_disproof_missing"])
+
+    def test_malformed_json_after_the_retry_still_makes_the_page(self):
+        with open(os.path.join(self.work, "bug-disproof.json"), "w") as f:
+            f.write("{not json")
+        with contextlib.redirect_stdout(io.StringIO()):
+            bug_review.disproof_retry(self.work)
+        with open(os.path.join(self.work, "bug-disproof.json"), "w") as f:
+            f.write("{still not json")
+        model = check.checked(self.work)
+        self.assertTrue(model["bug_disproof_missing"].startswith("bug-disproof.json cannot be read"))
+        self.assertEqual([x["verdict"] for x in model["bug_findings"]], ["unchecked"])
+
+    def test_a_check_id_with_trailing_space_is_accepted_by_the_command_and_the_report_alike(self):
+        self.check_file(id="B1-1-F01 ")
+        self.assertIsNone(bug_review.disproof_problem(self.work))
+        model = check.checked(self.work)
+        self.assertEqual([x["verdict"] for x in model["bug_findings"]], ["confirmed"])

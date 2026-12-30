@@ -46,6 +46,14 @@ class ReadingLine(unittest.TestCase):
         self.assertIn("If you have more time", rendered)
         self.assertIn('class="pt extra"', rendered)
 
+    def test_a_large_web_and_server_change_gets_its_share_not_the_floor(self):
+        """Stated intent (1.8.0 plan, goal 1): 24% of the lines it sums, with 40 only as the least."""
+        repo, given = reading_case(self, "page.py")
+        line = check.build(measured(repo), given, repo.path, shop())["reading_line"]
+        self.assertGreater(line["eligible"], 800)
+        self.assertEqual(line["limit"], line["eligible"] * 24 // 100)
+        self.assertGreater(line["limit"], 200)
+
     def test_reading_line_counts_only_web_and_server_lines_not_documentation(self):
         """Stated intent (1.8.0 plan, goal 1): the line takes its share of the non-cleared changed web and server lines."""
         path = "docs/guide.html"

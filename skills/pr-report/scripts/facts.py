@@ -417,14 +417,24 @@ def declaration_range(lines, at):
 
 
 def function_extents(lang, text, numbers):
-    """The line ranges of the functions (never classes) that hold the given lines of a file."""
+    """The line ranges of the smallest functions (never classes) that really hold the given lines of a file. The
+    nearest declaration above a line may be an inner function that has already ended, so the search walks outward."""
+    memo = {}
+    def extent(i):
+        if i not in memo:
+            memo[i] = None if languages.TYPE.match(text[i]) else declaration_range(text, i)
+        return memo[i]
     found = set()
     for n in numbers:
         i, _ = declaration(lang, text, n)
-        if i >= 0 and not languages.TYPE.match(text[i]):
-            extent = declaration_range(text, i)
-            if extent and extent[0] <= n <= extent[1]:
-                found.add(tuple(extent))
+        while i >= 0:
+            e = extent(i)
+            if e and e[0] <= n <= e[1]:
+                found.add(tuple(e))
+                break
+            i -= 1
+            while i >= 0 and not lang.declared(text[i]):
+                i -= 1
     return [list(x) for x in sorted(found)]
 
 
@@ -1217,7 +1227,7 @@ def set_aside(out, facts):
         return
     kept = ["first.json", "second.json", "judgement.json", "third.json", "third-input.json", "readings.json",
             "first.sealed.json", "second.sealed.json", "bug-review.json", "bug-reads.json", "bug-batches.json",
-            "bug-disproof.json", "bug-disproof-input.json", "bug-disproof-first.json", "bug-disproof-retry.json",
+            "bug-read-parts.json", "bug-disproof.json", "bug-disproof-input.json", "bug-disproof-first.json", "bug-disproof-retry.json",
             "bug-batch-models.json", "check-plan.json", "stage-tokens.json"]
     kept.extend(name for name in os.listdir(out)
                 if re.fullmatch(r"bug-batch-\d+(?:-reads|-retry|-retry-files)?\.json", name))
