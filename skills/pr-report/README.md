@@ -59,7 +59,7 @@ notice is beside them). Keep the guide true to this README when either changes.
 
 ## What to know
 
-- The report ranks places and draws a reading line at 24% of all non-cleared changed lines, at least 40.
+- The report ranks places and draws a reading line at 24% of the non-cleared changed web and server lines, at least 40.
   Places past it fold under “If you have more time”; places holding rule-required lines stay above it. Questions in
   the fold still need answers for the verdict, and an answer to fix something still stops approval. The check records
   the line in `judgement.json`.

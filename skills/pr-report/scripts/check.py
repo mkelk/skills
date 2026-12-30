@@ -319,7 +319,7 @@ def third_verdicts(third, places):
 
 
 def build(facts, judgement, repo, rules, first=None, second=None, third=None, bug=None, disproof=None, bug_reads=None,
-          bug_scope=None):
+          bug_scope=None, disproof_gap=None):
     files = {f["path"]: f for f in facts["files"]}
     change = facts["change"]
     host, DIRECTIONS = hosts.host(rules), directions(rules)
@@ -574,7 +574,7 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
     out_places.sort(key=lambda p: (p["found"] != "both", kind_order[p["rank_kind"]]))
     eligible = every - spaced - cleared
     place_eligible = {line for line in eligible if files[line[0]]["bucket"] in ("backend", "frontend")}
-    limit = max(40, len(eligible) * 24 // 100)
+    limit = max(40, len(place_eligible) * 24 // 100)
     spent, above, crossed, ranked = set(), set(), False, []
     large_uncovered = {f["path"] for f in facts["files"] if f["status"] == "A" and
                        f["bucket"] in ("backend", "frontend") and not f["proven"] and f["added_n"] >= NEW_FILE_LINES}
@@ -602,7 +602,7 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
         del p["mine"]
     for line in close - above:
         group[line] = "skim"
-    reading_line = {"share": 0.24, "minimum": 40, "eligible": len(eligible), "limit": limit,
+    reading_line = {"share": 0.24, "minimum": 40, "eligible": len(place_eligible), "limit": limit,
                     "above_lines": len(spent), "places": ranked}
 
     proof = None
@@ -881,7 +881,9 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
         shape(bug, ("findings",), "bug review", ("findings",))
         if not isinstance(bug["findings"], list):
             raise Refused("bug review findings must be a list")
-        if not isinstance(disproof, dict) or not isinstance(disproof.get("checks"), list):
+        if disproof_gap is not None and disproof is None:
+            disproof = {"checks": []}
+        elif not isinstance(disproof, dict) or not isinstance(disproof.get("checks"), list):
             raise Refused("the independent bug disproof pass is missing")
         checks = {}
         for item in disproof["checks"]:
@@ -895,10 +897,13 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
             shape(item, ("id", "path", "side", "start", "end", "function", "what_goes_wrong", "seriousness"),
                   "bug finding", ("id", "path", "start", "end", "function", "what_goes_wrong", "seriousness"))
             ident = text(item["id"], "bug finding id", 40)
-            if ident in seen or ident not in checks:
+            if disproof_gap is not None and ident not in checks:
+                verdict = {"verdict": "unchecked", "reason": disproof_gap, "stamp": bug_review.stamp(item)}
+            elif ident in seen or ident not in checks:
                 raise Refused("each bug finding needs one independent disproof")
+            else:
+                verdict = checks[ident]
             seen.add(ident)
-            verdict = checks[ident]
             if verdict["stamp"] != bug_review.stamp(item):
                 raise Refused("bug finding %s changed after disproof" % ident)
             if type(item["seriousness"]) is not int or item["seriousness"] not in (1, 2, 3):
@@ -914,11 +919,11 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
                    "what": text(item["what_goes_wrong"], "bug finding", 600), "seriousness": item["seriousness"],
                    "verdict": verdict["verdict"], "reason": verdict["reason"]}
             (disproved if verdict["verdict"] == "wrong" else findings).append(row)
-        if seen != set(checks):
+        if set(checks) - seen:
             raise Refused("bug disproof names a finding that is not in the review")
     return {
         "bug_review_ran": bug is not None, "bug_findings": findings, "bug_disproved": disproved, "bug_unread": unread_bug,
-        "bug_batched": bug_scope is not None,
+        "bug_batched": bug_scope is not None, "bug_disproof_missing": disproof_gap,
         "change": change, "totals": {"lines": total, "files": len(files)}, "counts": counts, "whole": whole,
         "untested": facts["radar"]["proof"]["level"] == "high",
         "small": small, "title": text(judgement["title"], "title", 160),
@@ -974,6 +979,14 @@ def checked(work):
         facts["gitlab"] = stored.get("gitlab")
         bug = read("bug-review.json") if os.path.exists(os.path.join(work, "bug-review.json")) else None
         disproof = read("bug-disproof.json") if os.path.exists(os.path.join(work, "bug-disproof.json")) else None
+        disproof_gap = None
+        if bug is not None:
+            problem = bug_review.disproof_problem(work)
+            if problem and not bug_review.disproof_retried(work):
+                raise Refused("the independent bug disproof pass is refused: %s; run bug_review.py disproof-check, "
+                              "then disproof-retry once" % problem)
+            if problem:
+                disproof, disproof_gap = None, problem
         bug_reads = read("bug-reads.json") if os.path.exists(os.path.join(work, "bug-reads.json")) else None
         bug_scope = None
         if os.path.exists(os.path.join(work, "bug-batches.json")):
@@ -982,7 +995,8 @@ def checked(work):
             bug_scope = {f["path"] for batch in listing["batches"] for f in batch["files"]}
             for path in bug_review.unfinished_files(work):
                 bug_reads.pop(path, None)
-        model = build(facts, judgement, stored["repo"], rules, first, second, third, bug, disproof, bug_reads, bug_scope)
+        model = build(facts, judgement, stored["repo"], rules, first, second, third, bug, disproof, bug_reads, bug_scope,
+                      disproof_gap)
     except (KeyError, TypeError, AttributeError, ValueError, IndexError, re.error) as e:
         raise Refused("judgement.json has the wrong shape near %s" % e)
     if judgement.get("reading_line") != model["reading_line"]:

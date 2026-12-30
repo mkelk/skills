@@ -6,6 +6,90 @@ from common import blob, ranges
 import keys
 
 
+MARGIN = 10        # lines read above and below a changed function
+LOOSE_MARGIN = 20  # lines read around changed lines that no named function holds
+CONTEXT_LINES = 150  # longest caller or callee window
+CONTEXT_WINDOWS = 12  # most caller and callee windows for one file of one batch
+PART_LINES = 300
+
+
+def merge(spans):
+    out = []
+    for a, b in sorted(spans):
+        if out and a <= out[-1][1] + 1:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
+def changed_windows(extents, lines, anchors=()):
+    """The line ranges to read for changed lines: each holding function with a margin, else the line with a wider
+    margin. Anchors are the places where removed code used to stand."""
+    spans = []
+    for n in sorted(set(lines) | set(anchors)):
+        holding = [e for e in extents if e[0] <= n <= e[1]]
+        if holding:
+            a, b = min(holding, key=lambda e: e[1] - e[0])
+            spans.append([max(1, a - MARGIN), b + MARGIN])
+        else:
+            spans.append([max(1, n - LOOSE_MARGIN), n + LOOSE_MARGIN])
+    return merge(spans)
+
+
+def cleared_entirely(f):
+    from common import expand
+    cleared = set()
+    for side, key in (("new", "added"), ("old", "removed")):
+        every = {(side, n) for n in expand(f[key])}
+        for kept in ("spacing_", "mechanical_", "declaration_"):
+            cleared |= {(side, n) for n in expand(f[kept + side])}
+        if every - cleared:
+            return False
+    return True
+
+
+def context_windows(facts, f, new_lines, own):
+    """Direct callers and callees of the changed functions, from the uses list of changed names. A caller is the
+    function holding a listed use of a changed name; a callee is the changed function of another changed name that is
+    used inside a changed function here."""
+    extents = [e for e in f.get("extents", {}).get("new", []) if any(e[0] <= n <= e[1] for n in new_lines)]
+    names = facts.get("changed_names", [])
+    mine = [x["name"] for x in names if x["path"] == f["path"] and set(new_lines) & _expand(x["new"])]
+    uses = facts.get("name_uses", {})
+    found = []
+    for name in mine:
+        for use in uses.get(name, {}).get("uses", []):
+            span = use.get("function") or [use["line"] - MARGIN, use["line"] + MARGIN]
+            found.append({"path": use["path"], "start": span[0], "end": span[1], "why": "caller of " + name})
+    for x in names:
+        if x["name"] in mine:
+            continue
+        definition = next((p["function_range"] for p in facts.get("pieces", []) if p["path"] == x["path"]
+                           and p["range_side"] == "new" and p["function_range"]
+                           and p["name"].split(" (line")[0] == x["name"]), None)
+        if not definition:
+            continue
+        for use in uses.get(x["name"], {}).get("uses", []):
+            if use["path"] == f["path"] and any(a <= use["line"] <= b for a, b in extents):
+                found.append({"path": x["path"], "start": definition[0], "end": definition[1], "why": "callee " + x["name"]})
+                break
+    out = []
+    for item in found:
+        if item["end"] - item["start"] + 1 > CONTEXT_LINES:
+            item["end"] = item["start"] + CONTEXT_LINES - 1
+        item["start"] = max(1, item["start"])
+        if item["path"] == f["path"] and any(a <= item["start"] and item["end"] <= b for a, b in own):
+            continue
+        if item not in out:
+            out.append(item)
+    return out[:CONTEXT_WINDOWS]
+
+
+def _expand(rs):
+    return {n for a, b in rs for n in range(a, b + 1)}
+
+
 def load(work, name):
     with open(os.path.join(work, name), encoding="utf-8") as f:
         return json.load(f)
@@ -67,10 +151,33 @@ def stamp(finding):
     return hashlib.sha256(json.dumps(finding, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def read_chunks(facts, batch_entry, f, side, sha, lines, before):
+    """The ordered chunks of one read: (header, first line, last line, lines of that file). A batch reader gets the
+    changed functions with their margin, then the direct callers and callees, each cut into parts of at most 300 lines.
+    A read with no batch takes the whole file."""
+    source = f["old_path"] if side == "old" else f["path"]
+    if batch_entry is None or "read" not in batch_entry:
+        spans = [(source, [1, len(lines)], "", lines)]
+    else:
+        spans = [(source, [a, min(b, len(lines))], "", lines) for a, b in batch_entry["read"][side]]
+        if not before:
+            for item in batch_entry.get("context", []):
+                text = blob(facts["repo"], sha, item["path"])
+                if text is not None and item["start"] <= len(text):
+                    spans.append((item["path"], [item["start"], min(item["end"], len(text))], item["why"], text))
+    chunks = []
+    for name, (a, b), why, text in spans:
+        for start in range(a, b + 1, PART_LINES):
+            chunks.append((name, start, min(b, start + PART_LINES - 1), why, text))
+    return chunks
+
+
 def read_file(work, path, before=False, batch=None, part=1):
+    entry = None
     if batch is not None:
         entry = get_batch(work, batch)
-        if path not in [f["path"] for f in entry["files"]]:
+        entry = next((f for f in entry["files"] if f["path"] == path), None)
+        if entry is None:
             raise ValueError("The file is not in this batch.")
         retry_name = "bug-batch-%d-retry-files.json" % batch
         if os.path.exists(os.path.join(work, retry_name)) and path not in load(work, retry_name):
@@ -85,13 +192,10 @@ def read_file(work, path, before=False, batch=None, part=1):
     lines = blob(facts["repo"], sha, source)
     if lines is None:
         raise ValueError("The file cannot be read at the recorded commit.")
-    hits = {x["line"] for x in keys.scan(source, dict(enumerate(lines, 1)))}
-    rendered = [keys.hide(source, line) for line in lines]
-    rendered = [keys.HIDDEN if n in hits and rendered[n-1] == line else rendered[n-1]
-                for n, line in enumerate(lines, 1)]
-    total = max(1, (len(rendered) + 299) // 300)
-    if not 1 <= part <= total:
-        raise ValueError("Part must be between 1 and %d." % total)
+    chunks = read_chunks(facts, entry, f, side, sha, lines, before)
+    total = len(chunks)
+    if not 1 <= part <= max(1, total):
+        raise ValueError("Part must be between 1 and %d." % max(1, total))
     key = json.dumps([batch, path, side, sha])
     parts_name = "bug-read-parts.json"
     with read_lock(work):
@@ -102,9 +206,14 @@ def read_file(work, path, before=False, batch=None, part=1):
         next_part = parts.get(key, 0) + 1
         if part > next_part:
             raise ValueError("Read part %d next." % next_part)
-        start = (part - 1) * 300
-        for number, line in enumerate(rendered[start:start + 300], start + 1):
-            print("%d: %s" % (number, line))
+        if chunks:
+            name, start, end, why, text = chunks[part - 1]
+            hits = {x["line"] for x in keys.scan(name, dict(enumerate(text, 1)))}
+            print("== %s lines %d-%d%s ==" % (name, start, end, " (%s)" % why if why else ""))
+            for number in range(start, end + 1):
+                line = text[number - 1]
+                shown = keys.hide(name, line)
+                print("%d: %s" % (number, keys.HIDDEN if number in hits and shown == line else shown))
         print("Part %d of %d; %d parts remain." % (part, total, total - part))
         sys.stdout.flush()
         parts[key] = max(parts.get(key, 0), part)
@@ -118,14 +227,27 @@ def batches(work):
     if os.path.exists(os.path.join(work, "bug-batches.json")):
         raise ValueError("The batch list already exists; start a new review in a new work folder.")
     facts = load(work, "facts.json")
-    files = [f for f in facts["files"] if f["bucket"] in ("backend", "frontend")]
+    files = [f for f in facts["files"] if f["bucket"] in ("backend", "frontend") and not cleared_entirely(f)]
+    by_path = {f["path"]: f for f in facts["files"]}
     files.sort(key=lambda f: (-bool(f.get("areas")), -(f["added_n"] + f["removed_n"]), f["path"]))
     out, current, size, segment = [], [], 0, []
+    def entry(f, segment):
+        item = {"path": f["path"], "old": ranges(n for side, n in segment if side == "old"),
+                "new": ranges(n for side, n in segment if side == "new"), "changed_lines": len(segment)}
+        old_lines = [n for side, n in segment if side == "old"]
+        new_lines = [n for side, n in segment if side == "new"]
+        # A removal leaves no new line, so the code around where it stood is read on the new side.
+        anchors = [max(1, c) for a, b, c, d in f["hunks"] if not d and any(a <= n < a + b for n in old_lines)]
+        extents = f.get("extents", {"new": [], "old": []})
+        own = changed_windows(extents["new"], new_lines, anchors) if f["status"] != "D" else []
+        item["read"] = {"new": own, "old": changed_windows(extents["old"], old_lines) if f["status"] != "A" else []}
+        item["context"] = context_windows(facts, f, new_lines, own)
+        return item
+
     def flush():
         nonlocal current, size, segment
         if segment:
-            current.append({"path": f["path"], "old": ranges(n for side, n in segment if side == "old"),
-                            "new": ranges(n for side, n in segment if side == "new"), "changed_lines": len(segment)})
+            current.append(entry(f, segment))
             size += len(segment)
         if current:
             out.append({"files": current, "changed_lines": size})
@@ -145,15 +267,17 @@ def batches(work):
                     continue
                 segment.extend(hunk[:room])
                 hunk = hunk[room:]
-        current.append({"path": f["path"], "old": ranges(n for side, n in segment if side == "old"),
-                        "new": ranges(n for side, n in segment if side == "new"), "changed_lines": len(segment)})
+        current.append(entry(f, segment))
         size += len(segment)
         segment = []
     if current:
         out.append({"files": current, "changed_lines": size})
-    for number, entry in enumerate(out, 1):
-        entry["id"] = number
-    save(work, "bug-batches.json", {"base": facts["change"]["base"], "head": facts["change"]["head"], "batches": out})
+    for number, batch in enumerate(out, 1):
+        batch["id"] = number
+        batch["risk_lines"] = sum(item["changed_lines"] for item in batch["files"] if by_path[item["path"]].get("areas"))
+    riskiest = max(out, key=lambda b: (b["risk_lines"], -b["id"]))["id"] if out else None
+    save(work, "bug-batches.json", {"base": facts["change"]["base"], "head": facts["change"]["head"],
+                                    "riskiest": riskiest, "batches": out})
     return out
 
 
@@ -295,7 +419,44 @@ def unfinished_files(work):
                    for path in unfinished_batch(work, batch["id"])})
 
 
+MODELS = "bug-batch-models.json"
+
+
+def record_model(work, batch, model, retry=False):
+    get_batch(work, batch)
+    model = model.strip() if isinstance(model, str) else ""
+    if not model or len(model) > 80:
+        raise ValueError("Name the model that read the batch, in at most 80 characters.")
+    with read_lock(work):
+        try:
+            models = load(work, MODELS)
+        except FileNotFoundError:
+            models = {}
+        models.setdefault(str(batch), {})["retry" if retry else "first"] = model
+        save(work, MODELS, models)
+    print("Batch %d %sread by %s." % (batch, "rerun " if retry else "", model))
+
+
+def unrecorded_models(work):
+    try:
+        models = load(work, MODELS)
+    except FileNotFoundError:
+        models = {}
+    missing = []
+    for batch in load(work, "bug-batches.json")["batches"]:
+        number = batch["id"]
+        have = models.get(str(number), {})
+        if "first" not in have or (os.path.exists(os.path.join(work, "bug-batch-%d-retry-files.json" % number))
+                                   and "retry" not in have):
+            missing.append(number)
+    return missing
+
+
 def finish(work):
+    missing = unrecorded_models(work)
+    if missing:
+        raise ValueError("Batch %s has no recorded model; run model <work folder> <batch id> <model name> "
+                         "(add retry for a rerun)." % ", ".join(map(str, missing)))
     findings = []
     for batch in load(work, "bug-batches.json")["batches"]:
         number = batch["id"]
@@ -322,6 +483,72 @@ def prepare(work):
     print("Prepared %d findings for an independent disproof pass." % len(findings))
 
 
+DISPROOF = "bug-disproof.json"
+DISPROOF_RETRY = "bug-disproof-retry.json"
+VERDICTS = ("confirmed", "not_confirmed", "wrong")
+
+
+def disproof_problem(work):
+    """Why bug-disproof.json cannot be used, or None: one check per finding, each with the finding's own stamp."""
+    try:
+        findings = load(work, "bug-review.json")["findings"]
+    except (OSError, ValueError, KeyError) as e:
+        return "bug-review.json cannot be read (%s)" % e
+    try:
+        value = load(work, DISPROOF)
+    except FileNotFoundError:
+        return "bug-disproof.json is missing"
+    except (OSError, ValueError) as e:
+        return "bug-disproof.json cannot be read (%s)" % e
+    if not isinstance(value, dict) or not isinstance(value.get("checks"), list):
+        return "bug-disproof.json needs a checks list"
+    checks = {}
+    for number, item in enumerate(value["checks"], 1):
+        if not isinstance(item, dict) or set(item) != {"id", "stamp", "verdict", "reason"}:
+            return "check %d must hold exactly id, stamp, verdict and reason" % number
+        if not isinstance(item["id"], str) or item["id"] in checks:
+            return "check %d has a missing or duplicate id" % number
+        if item["verdict"] not in VERDICTS:
+            return "check %s needs a verdict of confirmed, not_confirmed or wrong" % item["id"]
+        if not isinstance(item["reason"], str) or not item["reason"].strip() or len(item["reason"]) > 400:
+            return "check %s needs a reason of 1 to 400 characters" % item["id"]
+        checks[item["id"]] = item
+    ids = [f.get("id") for f in findings]
+    if set(checks) - set(ids):
+        return "check %s names a finding that is not in the review" % sorted(set(checks) - set(ids))[0]
+    if set(ids) - set(checks):
+        return "finding %s has no check" % sorted(set(ids) - set(checks))[0]
+    for finding in findings:
+        if checks[finding["id"]]["stamp"] != stamp(finding):
+            return "check %s does not carry its finding's stamp" % finding["id"]
+    return None
+
+
+def disproof_retried(work):
+    return os.path.exists(os.path.join(work, DISPROOF_RETRY))
+
+
+def disproof_check(work):
+    problem = disproof_problem(work)
+    if problem:
+        raise ValueError("The disproof file is refused: %s.%s" % (
+            problem, " The one retry is already used." if disproof_retried(work) else " Run disproof-retry once."))
+    print("The disproof file holds one valid check for each finding.")
+
+
+def disproof_retry(work):
+    problem = disproof_problem(work)
+    if problem is None:
+        raise ValueError("The disproof file is valid; there is nothing to retry.")
+    if disproof_retried(work):
+        raise ValueError("The disproof pass has already had its one retry.")
+    first = os.path.join(work, DISPROOF)
+    if os.path.exists(first):
+        os.replace(first, os.path.join(work, "bug-disproof-first.json"))
+    save(work, DISPROOF_RETRY, {"reason": problem})
+    print("Start one fresh disproof reader again; it must write %s. Refused because: %s." % (DISPROOF, problem))
+
+
 def main():
     args = sys.argv[1:]
     try:
@@ -342,8 +569,15 @@ def main():
             finish(args[1])
         elif len(args) == 2 and args[0] == "prepare":
             prepare(args[1])
+        elif len(args) in (4, 5) and args[0] == "model":
+            record_model(args[1], int(args[2]), args[3], retry=len(args) == 5 and args[4] == "retry")
+        elif len(args) == 2 and args[0] == "disproof-check":
+            disproof_check(args[1])
+        elif len(args) == 2 and args[0] == "disproof-retry":
+            disproof_retry(args[1])
         else:
-            raise ValueError("Use batches, read, read-before, missed, retry, done, finish or prepare with a work folder.")
+            raise ValueError("Use batches, read, read-before, missed, retry, done, model, finish, prepare, "
+                             "disproof-check or disproof-retry with a work folder.")
     except (OSError, ValueError, KeyError, TypeError) as e:
         raise SystemExit("Bug review: %s" % e)
 

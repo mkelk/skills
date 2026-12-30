@@ -93,8 +93,8 @@ knowing". For a place whose lines did not change since `judgement.earlier-*.json
 for word, so the person's answer is still theirs.
 
 Order places by what would most likely stop an approval. The check ranks those both readers named first, then faults,
-decisions and settled places, preserving their order within each rank. It puts the reading line at 24% of all non-cleared
-changed lines, at least 40 lines. A place holding rule-required lines stays above it. Other places past
+decisions and settled places, preserving their order within each rank. It puts the reading line at 24% of the non-cleared
+changed web and server lines, at least 40 lines. Documentation, tests and other files do not raise it. A place holding rule-required lines stays above it. Other places past
 it fold under "If you have more time". Questions in that fold still count in the fixed verdict. Each has a `kind`:
 
 - `settled`: reading the code answers it. No test is run, so a test is never what settles it. Give the answer and its

@@ -700,7 +700,7 @@ def body(m):
               "" if m["report_may_leave"] else " This page holds code. The setup for this repository says the page stays on this computer.")]
 
     line = m["reading_line"]
-    out.append('<p class="note">The reading line allows %s from %s non-cleared changed lines. '
+    out.append('<p class="note">The reading line allows %s, a share of the %s non-cleared changed web and server lines. '
                'Places with rule-required lines stay above it, even when they take the total past the line.</p>' %
                (plural(line["limit"], "line"), n(line["eligible"])))
     settled = [p for p in m["places"] if p["kind"] == "settled" and not p["below_line"]]
@@ -736,12 +736,17 @@ def body(m):
             level = {1: "Minor", 2: "Moderate", 3: "Serious"}[finding["seriousness"]]
             label = "%s:%d–%d%s" % (finding["path"], finding["start"], finding["end"],
                                        " before" if finding["side"] == "old" else "")
-            state = "The disproof reader could not confirm or refute it." if finding["verdict"] == "not_confirmed" else "The disproof reader could not refute it."
+            state = {"not_confirmed": "The disproof reader could not confirm or refute it.",
+                     "unchecked": "No disproof reader checked it."}.get(finding["verdict"], "The disproof reader could not refute it.")
             rows.append('<li><h3>%s</h3><p>%s</p><p>%s · %s · %s</p><p>%s %s</p></li>' %
                         (e(finding["function"]), t(finding["what"]), e(level), a(finding["url"], label),
                          e(state), e(finding["reason"]), ""))
-        out.append('<section><h2>Likely bugs</h2><p class="sub">A separate reader looked for bugs, then another tried to disprove each finding. These findings do not change the verdict.</p>%s</section>' %
-                   ('<ul class="settled">%s</ul>' % "".join(rows) if rows else '<p>The review found no likely bugs that survived disproof.</p>'))
+        gap = ('<p class="warn">The independent disproof pass is still missing after one retry (%s). No second reader tried to '
+               'prove these findings wrong.</p>' % e(m["bug_disproof_missing"])) if m["bug_disproof_missing"] else ""
+        none = ('<p>The review found no likely bugs, but the disproof pass is missing.</p>' if m["bug_disproof_missing"]
+                else '<p>The review found no likely bugs that survived disproof.</p>')
+        out.append('<section><h2>Likely bugs</h2><p class="sub">A separate reader looked for bugs, then another tried to disprove each finding. These findings do not change the verdict.</p>%s%s</section>' %
+                   (gap, '<ul class="settled">%s</ul>' % "".join(rows) if rows else none))
         if m["bug_disproved"]:
             rows = []
             for finding in m["bug_disproved"]:
