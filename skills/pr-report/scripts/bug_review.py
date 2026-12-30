@@ -62,14 +62,15 @@ def bounded(span, line):
     return start, end
 
 
-def context_windows(facts, f, new_lines, own):
+def context_windows(facts, f, new_lines, old_lines, own):
     """Direct callers and callees of the changed functions, from the uses list of changed names. A caller is the
     function holding a listed use of a changed name; a callee is each changed function of another changed name (in
     any file, overloads included) that is used inside a changed function here. The uses list names no file for a
     name, so every changed definition of that name is a candidate and each window says which file it is in."""
     extents = [e for e in f.get("extents", {}).get("new", []) if any(e[0] <= n <= e[1] for n in new_lines)]
     names = facts.get("changed_names", [])
-    mine = {x["name"] for x in names if x["path"] == f["path"] and set(new_lines) & _expand(x["new"])}
+    mine = {x["name"] for x in names if x["path"] == f["path"]
+            and (set(new_lines) & _expand(x["new"]) or set(old_lines) & _expand(x["old"]))}
     uses = facts.get("name_uses", {})
     found = []
     for name in sorted(mine):
@@ -77,8 +78,6 @@ def context_windows(facts, f, new_lines, own):
             span = use.get("function") or [use["line"] - MARGIN, use["line"] + MARGIN]
             found.append((use["path"],) + bounded(span, use["line"]) + ("caller of " + name,))
     for x in names:
-        if x["path"] == f["path"] and x["name"] in mine:
-            continue
         if not any(use["path"] == f["path"] and any(a <= use["line"] <= b for a, b in extents)
                    for use in uses.get(x["name"], {}).get("uses", [])):
             continue
@@ -163,15 +162,21 @@ def stamp(finding):
     return hashlib.sha256(json.dumps(finding, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def plan_chunks(entry, side, count, before):
+def context_side(f):
+    """The side whose read also prints the callers and callees: the head side, or the base side of a deleted file
+    (its callers are still read at the head)."""
+    return "old" if f["status"] == "D" else "new"
+
+
+def plan_chunks(entry, f, side, count):
     """The ordered parts of one read as (file, first line, last line, why); a file of None is the one being read.
-    A batch reader gets the changed functions with their margin, then the direct callers and callees (on the
-    new side), each cut into parts of at most 300 lines. A read with no batch takes the whole file."""
+    A batch reader gets the changed functions with their margin, then the direct callers and callees, each cut into
+    parts of at most 300 lines. A read with no batch takes the whole file."""
     if entry is None or "read" not in entry:
         spans = [(None, a, b, "") for a, b in ([[1, count]] if count else [])]
     else:
         spans = [(None, a, min(b, count), "") for a, b in entry["read"][side] if a <= count]
-        if side == "new" and not before:
+        if side == context_side(f):
             spans += [(item["path"], item["start"], item["end"], item["why"]) for item in entry.get("context", [])]
     return [(name, start, min(b, start + PART_LINES - 1), why)
             for name, a, b, why in spans for start in range(a, b + 1, PART_LINES)]
@@ -208,7 +213,7 @@ def read_file(work, path, before=False, batch=None, part=1):
     sha, lines = side_source(facts, f, side)
     if lines is None:
         raise ValueError("The file cannot be read at the recorded commit.")
-    chunks = plan_chunks(entry, side, len(lines), before)
+    chunks = plan_chunks(entry, f, side, len(lines))
     total = len(chunks)
     if not 1 <= part <= max(1, total):
         raise ValueError("Part must be between 1 and %d." % max(1, total))
@@ -224,7 +229,9 @@ def read_file(work, path, before=False, batch=None, part=1):
             raise ValueError("Read part %d next." % next_part)
         if chunks:
             name, start, end, why = chunks[part - 1]
-            text = lines if name is None else blob(facts["repo"], sha, name) or []
+            text = lines if name is None else blob(facts["repo"], facts["change"]["head"], name)
+            if text is None:
+                raise ValueError("%s cannot be read at the recorded commit; the part was not counted." % name)
             name = name or (f["old_path"] if side == "old" else path)
             hits = {x["line"] for x in keys.scan(name, dict(enumerate(text, 1)))}
             print("== %s lines %d-%d%s ==" % (name, start, min(end, len(text)), " (%s)" % why if why else ""))
@@ -249,7 +256,9 @@ def read_file(work, path, before=False, batch=None, part=1):
         if other == side:
             continue
         other_sha, other_lines = side_source(facts, f, other)
-        other_total = len(plan_chunks(entry, other, len(other_lines or []), False))
+        if other_lines is None:
+            return
+        other_total = len(plan_chunks(entry, f, other, len(other_lines)))
         if parts.get(json.dumps([batch, path, other, other_sha]), 0) < other_total:
             return
     if side in needed_sides(entry, f):
@@ -274,7 +283,7 @@ def batches(work):
         extents = f.get("extents", {"new": [], "old": []})
         own = changed_windows(extents["new"], new_lines, anchors) if f["status"] != "D" else []
         item["read"] = {"new": own, "old": changed_windows(extents["old"], old_lines) if f["status"] != "A" else []}
-        item["context"] = context_windows(facts, f, new_lines, own)
+        item["context"] = context_windows(facts, f, new_lines, old_lines, own)
         return item
 
     def flush():
@@ -521,41 +530,53 @@ DISPROOF_RETRY = "bug-disproof-retry.json"
 VERDICTS = ("confirmed", "not_confirmed", "wrong")
 
 
-def disproof_problem(work):
-    """Why bug-disproof.json cannot be used, or None: one check per finding, each with the finding's own stamp."""
-    try:
-        findings = load(work, "bug-review.json")["findings"]
-    except (OSError, ValueError, KeyError) as e:
-        return "bug-review.json cannot be read (%s)" % e
-    try:
-        value = load(work, DISPROOF)
-    except FileNotFoundError:
-        return "bug-disproof.json is missing"
-    except (OSError, ValueError) as e:
-        return "bug-disproof.json cannot be read (%s)" % e
+def validate_disproof(findings, value):
+    """(checks by stripped id, None), or (None, why not): one check for each finding, each with the finding's own
+    stamp. The command and the report both judge a disproof file with this."""
     if not isinstance(value, dict) or not isinstance(value.get("checks"), list):
-        return "bug-disproof.json needs a checks list"
+        return None, "bug-disproof.json needs a checks list"
     checks = {}
     for number, item in enumerate(value["checks"], 1):
         if not isinstance(item, dict) or set(item) != {"id", "stamp", "verdict", "reason"}:
-            return "check %d must hold exactly id, stamp, verdict and reason" % number
+            return None, "check %d must hold exactly id, stamp, verdict and reason" % number
         ident = item["id"].strip() if isinstance(item["id"], str) else ""
         if not ident or ident in checks:
-            return "check %d has a missing or duplicate id" % number
+            return None, "check %d has a missing or duplicate id" % number
         if item["verdict"] not in VERDICTS:
-            return "check %s needs a verdict of confirmed, not_confirmed or wrong" % item["id"]
+            return None, "check %s needs a verdict of confirmed, not_confirmed or wrong" % ident
         if not isinstance(item["reason"], str) or not item["reason"].strip() or len(item["reason"]) > 400:
-            return "check %s needs a reason of 1 to 400 characters" % item["id"]
+            return None, "check %s needs a reason of 1 to 400 characters" % ident
         checks[ident] = item
     ids = [f["id"].strip() if isinstance(f.get("id"), str) else f.get("id") for f in findings]
     if set(checks) - set(ids):
-        return "check %s names a finding that is not in the review" % sorted(set(checks) - set(ids))[0]
+        return None, "check %s names a finding that is not in the review" % sorted(set(checks) - set(ids))[0]
     if set(ids) - set(checks):
-        return "finding %s has no check" % sorted(set(ids) - set(checks))[0]
+        return None, "finding %s has no check" % sorted(set(ids) - set(checks), key=str)[0]
     for finding in findings:
-        if checks[finding["id"].strip()]["stamp"] != stamp(finding):
-            return "check %s does not carry its finding's stamp" % finding["id"].strip()
-    return None
+        ident = finding["id"].strip()
+        if checks[ident]["stamp"] != stamp(finding):
+            return None, "check %s does not carry its finding's stamp: the finding changed after disproof" % ident
+    return checks, None
+
+
+def disproof_result(work):
+    """(parsed file, None) when bug-disproof.json is usable, else (None, why not); the file is read once."""
+    try:
+        findings = load(work, "bug-review.json")["findings"]
+    except (OSError, ValueError, KeyError) as e:
+        return None, "bug-review.json cannot be read (%s)" % e
+    try:
+        value = load(work, DISPROOF)
+    except FileNotFoundError:
+        return None, "bug-disproof.json is missing"
+    except (OSError, ValueError) as e:
+        return None, "bug-disproof.json cannot be read (%s)" % e
+    why = validate_disproof(findings, value)[1]
+    return (None, why) if why else (value, None)
+
+
+def disproof_problem(work):
+    return disproof_result(work)[1]
 
 
 def disproof_retried(work):

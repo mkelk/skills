@@ -442,6 +442,8 @@ class BugWindowDefects(unittest.TestCase):
         found, planned = self.plan({WEB: OUTER_BEFORE}, {WEB: OUTER_BEFORE.replace("a * 2", "a * 3")})
         self.assertEqual(next(f for f in found["files"] if f["path"] == WEB)["extents"]["new"], [[1, 8]])
         self.assertEqual(planned[0]["files"][0]["read"]["new"], [[1, 18]])
+        # The edit belongs to outer, so outer is the changed name whose callers are listed; inner did not change.
+        self.assertEqual({x["name"] for x in found["changed_names"] if x["path"] == WEB}, {"outer"})
 
     def test_a_binary_file_is_not_treated_as_cleared_and_stays_in_the_unopened_list(self):
         found, planned = self.plan({WEB: "\x00\x01\x02\n"}, {WEB: "\x00\x01\x03\n"})
@@ -515,3 +517,76 @@ class BugWindowDefects(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             bug_review.read_file(self.work, SCALE, batch=1, part=1)
         self.assertEqual(sorted(set(calls)), [SCALE])
+
+
+class BugReadReceipts(unittest.TestCase):
+    """A read that could not load its source must not count as a complete read."""
+
+    def setUp(self):
+        self.work = tempfile.mkdtemp(prefix="report-receipts-")
+        self.addCleanup(shutil.rmtree, self.work)
+
+    def plan(self, before, after):
+        repo = change(self, before, after)
+        measured_facts = measured(repo)
+        measured_facts["repo"] = repo.path
+        bug_review.save(self.work, "facts.json", measured_facts)
+        return measured_facts, bug_review.batches(self.work)
+
+    def unavailable(self, wanted):
+        real = bug_review.blob
+        bug_review.blob = lambda repo, sha, path: None if wanted(sha, path) else real(repo, sha, path)
+        self.addCleanup(setattr, bug_review, "blob", real)
+
+    def test_an_unreadable_context_source_does_not_advance_or_open_the_file(self):
+        before = {PANTRY: pantry("var s = 1;"), SCALE: SCALE_BEFORE}
+        after = {PANTRY: pantry("var s = 2;"), SCALE: SCALE_AFTER}
+        self.plan(before, after)
+        self.unavailable(lambda sha, path: path == PANTRY)
+        with contextlib.redirect_stdout(io.StringIO()):
+            bug_review.read_file(self.work, SCALE, before=True, batch=1, part=1)
+            bug_review.read_file(self.work, SCALE, batch=1, part=1)
+            with self.assertRaisesRegex(ValueError, "cannot be read at the recorded commit"):
+                bug_review.read_file(self.work, SCALE, batch=1, part=2)
+        self.assertEqual(bug_review.missing_batch_files(self.work, 1), [PANTRY, SCALE])
+
+    def test_an_unreadable_other_side_does_not_open_the_file(self):
+        found, _ = self.plan({PANTRY: pantry("var s = 1;")}, {PANTRY: pantry("var s = 2;")})
+        base = found["change"]["base"]
+        read_all(self.work, PANTRY, 1, before=True)
+        self.unavailable(lambda sha, path: sha == base)
+        read_all(self.work, PANTRY, 1)
+        self.assertEqual(bug_review.missing_batch_files(self.work, 1), [PANTRY])
+
+    def test_callers_of_a_removed_function_are_read(self):
+        caller = COUNTER_TEXT
+        # The whole method goes, so its lines exist on the old side only.
+        lines = pantry("var s = 1;").replace("M4(int n)", "SliceLoaf(int n)").splitlines()
+        start = next(i for i, line in enumerate(lines) if "SliceLoaf" in line)
+        gone = "\n".join(lines[:start] + lines[start + 13:]) + "\n"
+        _, planned = self.plan({PANTRY: "\n".join(lines) + "\n", COUNTER: caller}, {PANTRY: gone, COUNTER: caller})
+        context = next(f for b in planned for f in b["files"] if f["path"] == PANTRY)["context"]
+        self.assertIn((COUNTER, "caller of SliceLoaf"), [(c["path"], c["why"]) for c in context])
+
+    def test_callers_of_a_deleted_function_are_read_at_the_head_with_the_deleted_file(self):
+        renamed = pantry("var s = 1;").replace("M4(int n)", "SliceLoaf(int n)")
+        _, planned = self.plan({PANTRY: renamed, COUNTER: COUNTER_TEXT}, {COUNTER: COUNTER_TEXT, PANTRY: None})
+        entry = next(f for b in planned for f in b["files"] if f["path"] == PANTRY)
+        self.assertEqual([(c["path"], c["why"]) for c in entry["context"]], [(COUNTER, "caller of SliceLoaf")])
+        shown = read_all(self.work, PANTRY, 1)
+        self.assertIn("== %s lines 3-6 (caller of SliceLoaf) ==" % COUNTER, shown)
+        self.assertIn("5:         pantry.SliceLoaf(2);", shown)
+        self.assertEqual(bug_review.missing_batch_files(self.work, 1), [])
+
+    def test_a_same_file_changed_overload_outside_the_batch_windows_is_a_callee(self):
+        two = pantry("var s = 2;", "var w = Weigh(n - 1);").replace("M4(int n)", "Weigh(int n)").replace("M8(int n)", "Weigh(int n, int m)")
+        one = pantry("var s = 1;", "var w = Weigh(n - 1);").replace("M4(int n)", "Weigh(int n)").replace("M8(int n)", "Weigh(int n, int m)")
+        two = two.replace("var a1 = n + 1;\n        var a2 = n + 2;\n        var a3 = n + 3;\n        var a4 = n + 4;\n        var a5 = n + 5;\n        var a6 = n + 6;\n        var a7 = n + 7;\n        var a8 = n + 8;\n        return n;\n    }\n",
+                          "var a1 = n + 9;\n        var a2 = n + 2;\n        var a3 = n + 3;\n        var a4 = n + 4;\n        var a5 = n + 5;\n        var a6 = n + 6;\n        var a7 = n + 7;\n        var a8 = n + 8;\n        return n;\n    }\n")
+        found, _ = self.plan({PANTRY: one}, {PANTRY: two})
+        f = next(x for x in found["files"] if x["path"] == PANTRY)
+        m4 = [n for a, b in f["added"] for n in range(a, b + 1) if n < 56]
+        own = bug_review.changed_windows(f["extents"]["new"], m4)
+        windows = bug_review.context_windows(found, f, m4, [], own)
+        self.assertEqual([(c["path"], c["start"], c["end"], c["why"]) for c in windows],
+                         [(PANTRY, 94, 105, "callee Weigh in %s" % PANTRY)])

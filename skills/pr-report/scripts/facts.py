@@ -416,25 +416,34 @@ def declaration_range(lines, at):
     return None
 
 
-def function_extents(lang, text, numbers):
-    """The line ranges of the smallest functions (never classes) that really hold the given lines of a file. The
-    nearest declaration above a line may be an inner function that has already ended, so the search walks outward."""
-    memo = {}
+def enclosing(lang, text, n, memo):
+    """(index of the declaring line, name) of the function that holds line n. The nearest declaration above a line may
+    be an inner function that has already ended; the search then walks outward through functions (never classes) to
+    one that really holds the line, and keeps the nearest declaration when none does. memo caches ranges by index."""
     def extent(i):
         if i not in memo:
             memo[i] = None if languages.TYPE.match(text[i]) else declaration_range(text, i)
         return memo[i]
-    found = set()
-    for n in numbers:
-        i, _ = declaration(lang, text, n)
-        while i >= 0:
-            e = extent(i)
-            if e and e[0] <= n <= e[1]:
-                found.add(tuple(e))
-                break
+    first, name = declaration(lang, text, n)
+    i = first
+    while i >= 0:
+        e = extent(i)
+        if e and e[0] <= n <= e[1]:
+            return i, lang.declared(text[i])
+        i -= 1
+        while i >= 0 and not lang.declared(text[i]):
             i -= 1
-            while i >= 0 and not lang.declared(text[i]):
-                i -= 1
+    return first, name
+
+
+def function_extents(lang, text, numbers):
+    """The line ranges of the smallest functions (never classes) that hold the given lines of a file."""
+    memo, found = {}, set()
+    for n in numbers:
+        i, _ = enclosing(lang, text, n, memo)
+        e = memo.get(i) if i >= 0 else None
+        if e and e[0] <= n <= e[1]:
+            found.add(tuple(e))
     return [list(x) for x in sorted(found)]
 
 
@@ -445,10 +454,11 @@ def changed_pieces(repo, lang, base, head, f, new, gone):
     same = same_declarations(lang, before, after)
     found = {}
     for side, text, numbers in (("new", after, new), ("old", before, gone)):
+        memo = {}
         for n, line in numbers.items():
             if not lang.is_code(f["path"], line):
                 continue
-            i, name = declaration(lang, text, n)
+            i, name = enclosing(lang, text, n, memo)
             # One entry for each declaration, so that two functions with one name never cover for each other.
             where = ("new", i) if side == "new" or i < 0 else ("new", same[i]) if i in same else ("old", i)
             found.setdefault(where, {"name": name, "new": [], "old": []})[side].append(n)

@@ -59,7 +59,7 @@ class DisproofGate(unittest.TestCase):
 
     def test_missing_and_invalid_files_are_refused_with_their_reason(self):
         self.assertEqual(bug_review.disproof_problem(self.work), "bug-disproof.json is missing")
-        cases = [({"stamp": "0" * 64}, "check B1-1-F01 does not carry its finding's stamp"),
+        cases = [({"stamp": "0" * 64}, "check B1-1-F01 does not carry its finding's stamp: the finding changed after disproof"),
                  ({"verdict": "maybe"}, "check B1-1-F01 needs a verdict of confirmed, not_confirmed or wrong"),
                  ({"reason": "x" * 401}, "check B1-1-F01 needs a reason of 1 to 400 characters"),
                  ({"id": "B1-1-F02"}, "check B1-1-F02 names a finding that is not in the review")]
@@ -111,7 +111,8 @@ class DisproofGate(unittest.TestCase):
         rendered = page.render(model)
         self.assertIn("No usable disproof result came back, even after one retry", rendered)
         self.assertNotIn("then another tried to disprove", rendered)
-        self.assertIn("No disproof reader checked it.", rendered)
+        self.assertIn("Unchecked.", rendered)
+        self.assertNotIn("no second reader tried", rendered)
         self.check_file()
         self.assertIsNone(check.checked(self.work)["bug_disproof_missing"])
 

@@ -737,13 +737,12 @@ def body(m):
             label = "%s:%d–%d%s" % (finding["path"], finding["start"], finding["end"],
                                        " before" if finding["side"] == "old" else "")
             state = {"not_confirmed": "The disproof reader could not confirm or refute it.",
-                     "unchecked": "No disproof reader checked it."}.get(finding["verdict"], "The disproof reader could not refute it.")
+                     "unchecked": "Unchecked."}.get(finding["verdict"], "The disproof reader could not refute it.")
             rows.append('<li><h3>%s</h3><p>%s</p><p>%s · %s · %s</p><p>%s %s</p></li>' %
                         (e(finding["function"]), t(finding["what"]), e(level), a(finding["url"], label),
                          e(state), "" if finding["verdict"] == "unchecked" else e(finding["reason"]), ""))
         missing = m["bug_disproof_missing"]
-        gap = ('<p class="warn">No usable disproof result came back, even after one retry (%s). These findings are unchecked: '
-               'no second reader tried to prove them wrong.</p>' % e(missing)) if missing else ""
+        gap = ('<p class="warn">No usable disproof result came back, even after one retry (%s). These findings are unchecked.</p>' % e(missing)) if missing else ""
         none = ('<p>The review found no likely bugs, but the disproof pass is still missing after one retry.</p>' if missing
                 else '<p>The review found no likely bugs that survived disproof.</p>')
         sub = ("A separate reader looked for bugs. These findings do not change the verdict." if missing else

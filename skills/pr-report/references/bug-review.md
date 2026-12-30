@@ -60,7 +60,7 @@ Open the body of each function that must produce an effect; a call to an empty o
 Otherwise use `not_confirmed` and name the unsupported part in the reason.
 When the disproof file is written, reply only that it is written.
 
-Then run `python3 <skill>/scripts/bug_review.py disproof-check <work folder>`. It refuses a missing or invalid file: it
+When that reader stops, whether or not the file exists, the coordinator runs `python3 <skill>/scripts/bug_review.py disproof-check <work folder>`. It refuses a missing or invalid file: it
 needs exactly one check for each finding, with its own stamp, a verdict and a reason; with no findings it needs
 `{"checks": []}`. When it refuses, run `disproof-retry <work folder>` once and start one fresh disproof reader again with
 the same input. If the file is still refused, run the judgement anyway: the report is made and its page says that the

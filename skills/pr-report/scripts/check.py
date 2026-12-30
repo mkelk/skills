@@ -881,32 +881,21 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
         shape(bug, ("findings",), "bug review", ("findings",))
         if not isinstance(bug["findings"], list):
             raise Refused("bug review findings must be a list")
+        if not all(isinstance(item, dict) for item in bug["findings"]):
+            raise Refused("bug review findings must be objects")
         if disproof_gap is not None and disproof is None:
-            disproof = {"checks": []}
+            checks = {}
         elif not isinstance(disproof, dict) or not isinstance(disproof.get("checks"), list):
             raise Refused("the independent bug disproof pass is missing")
-        checks = {}
-        for item in disproof["checks"]:
-            shape(item, ("id", "stamp", "verdict", "reason"), "bug disproof", ("id", "stamp", "verdict", "reason"))
-            ident = item["id"].strip() if isinstance(item["id"], str) else item["id"]
-            if ident in checks or item["verdict"] not in ("confirmed", "not_confirmed", "wrong"):
-                raise Refused("bug disproof has duplicate ids or an invalid verdict")
-            text(item["reason"], "bug disproof reason", 400)
-            checks[ident] = item
-        seen = set()
+        else:
+            checks, why = bug_review.validate_disproof(bug["findings"], disproof)
+            if why:
+                raise Refused(why)
         for item in bug["findings"]:
             shape(item, ("id", "path", "side", "start", "end", "function", "what_goes_wrong", "seriousness"),
                   "bug finding", ("id", "path", "start", "end", "function", "what_goes_wrong", "seriousness"))
             ident = text(item["id"], "bug finding id", 40)
-            if disproof_gap is not None and ident not in checks:
-                verdict = {"verdict": "unchecked", "reason": disproof_gap, "stamp": bug_review.stamp(item)}
-            elif ident in seen or ident not in checks:
-                raise Refused("each bug finding needs one independent disproof")
-            else:
-                verdict = checks[ident]
-            seen.add(ident)
-            if verdict["stamp"] != bug_review.stamp(item):
-                raise Refused("bug finding %s changed after disproof" % ident)
+            verdict = checks.get(ident) or {"verdict": "unchecked", "reason": disproof_gap}
             if type(item["seriousness"]) is not int or item["seriousness"] not in (1, 2, 3):
                 raise Refused("bug seriousness must be 1, 2 or 3")
             side = item.get("side", "new")
@@ -920,8 +909,6 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
                    "what": text(item["what_goes_wrong"], "bug finding", 600), "seriousness": item["seriousness"],
                    "verdict": verdict["verdict"], "reason": verdict["reason"]}
             (disproved if verdict["verdict"] == "wrong" else findings).append(row)
-        if set(checks) - seen:
-            raise Refused("bug disproof names a finding that is not in the review")
     return {
         "bug_review_ran": bug is not None, "bug_findings": findings, "bug_disproved": disproved, "bug_unread": unread_bug,
         "bug_batched": bug_scope is not None, "bug_disproof_missing": disproof_gap,
@@ -979,18 +966,15 @@ def checked(work):
         # Kept from when facts.py ran: the key is not needed, and not wanted, to make the page.
         facts["gitlab"] = stored.get("gitlab")
         bug = read("bug-review.json") if os.path.exists(os.path.join(work, "bug-review.json")) else None
-        # The same validation as bug_review.py disproof-check decides, once, whether the file is read at all; a file it
-        # refuses is never parsed here, so malformed JSON cannot stop the page after the one retry.
+        # The file is read and validated once, by the validator that disproof-check uses, so malformed JSON cannot stop
+        # the page after the one retry and the report judges the same bytes the command accepted.
         disproof, disproof_gap = None, None
         if bug is not None:
-            problem = bug_review.disproof_problem(work)
+            disproof, problem = bug_review.disproof_result(work)
             if problem and not bug_review.disproof_retried(work):
                 raise Refused("the independent bug disproof pass is refused: %s; run bug_review.py disproof-check, "
                               "then disproof-retry once" % problem)
-            if problem:
-                disproof_gap = problem
-            else:
-                disproof = read("bug-disproof.json")
+            disproof_gap = problem
         bug_reads = read("bug-reads.json") if os.path.exists(os.path.join(work, "bug-reads.json")) else None
         bug_scope = None
         if os.path.exists(os.path.join(work, "bug-batches.json")):
