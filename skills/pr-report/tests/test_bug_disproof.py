@@ -146,3 +146,14 @@ class DisproofGate(unittest.TestCase):
         rendered = page.render(model)
         self.assertIn("No changed file needed the separate bug review.", rendered)
         self.assertNotIn("The file-reading record includes", rendered)
+        self.assertNotIn("A separate reader looked for bugs", rendered)
+        self.assertNotIn("was not completed", rendered)
+        self.assertEqual(rendered.count("No changed file needed the separate bug review."), 1)
+
+    def test_duplicate_finding_ids_are_refused_by_the_report_after_the_retry_too(self):
+        twin = dict(self.FINDING, what_goes_wrong="The order is stored twice.")
+        bug_review.save(self.work, "bug-review.json", {"findings": [self.FINDING, twin]})
+        with contextlib.redirect_stdout(io.StringIO()):
+            bug_review.disproof_retry(self.work)
+        with self.assertRaisesRegex(check.Refused, "appears more than once"):
+            check.checked(self.work)

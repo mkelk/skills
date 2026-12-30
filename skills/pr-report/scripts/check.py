@@ -884,6 +884,9 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
         if not all(isinstance(item, dict) for item in bug["findings"]):
             raise Refused("bug review findings must be objects")
         if disproof_gap is not None and disproof is None:
+            ids = [x.get("id").strip() if isinstance(x.get("id"), str) else x.get("id") for x in bug["findings"]]
+            if len(set(ids)) != len(ids):
+                raise Refused("a finding id appears more than once in the review")
             checks = {}
         elif not isinstance(disproof, dict) or not isinstance(disproof.get("checks"), list):
             raise Refused("the independent bug disproof pass is missing")
