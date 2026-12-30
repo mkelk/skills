@@ -63,9 +63,10 @@ with it through `--config`, as the script prints.
    issues, read-only, with the key in `PR_REPORT_GITLAB_KEY` (kept in Secrets, never typed into the chat) or with
    `--gitlab-text <saved file>`: `references/gitlab.md`. It prints a line saying what it got. Without either, go on:
    the report says that it was made without GitLab text. Tell the person which it is. `--no-gitlab` reads none, for any test of the skill's own quality.
-2. Separate bug review. Follow `references/bug-review.md`: fresh readers each take one bounded batch of changed server
-   and web page files, then another fresh reader tries to disprove each finding. The file-opening records expose files
-   a batch reader did not open. Only the assigned reader runs batch reads and writes its findings; the coordinator never
+2. Separate bug review. Follow `references/bug-review.md`: fresh readers on the strongest model the host offers each take one
+   bounded batch of changed server and web page files (the changed functions, their callers and callees, not whole files;
+   each batch records its model), then another fresh reader tries to disprove each finding. The file-opening records
+   expose files a batch reader did not open. Only the assigned reader runs batch reads and writes its findings; the coordinator never
    substitutes reads or findings and sends every refused batch to retry. Keep this review separate from the readings below and from the verdict.
 3. When `facts.py` has finished, start the second reader before you form your own list, so that the two are
    independent: a fresh agent that gets only the text under "The second reader" in `references/reading.md`, the work
@@ -76,7 +77,7 @@ with it through `--config`, as the script prints.
    replied yet, wait for it. If it replied without sealing, `open --unsealed` opens its list, and the page says that it
    was not sealed. The page is refused without `first.json`, with a `second.json` that `readers.py` did not open, and
    with either list changed since: `readers.py restore <work folder>` puts both back.
-5. Wait until `bug-disproof.json` is written. Run `python3 <skill>/scripts/check.py plan <work folder>` before writing the judgement. Start a fresh agent with
+5. Wait until `bug-disproof.json` is written and `bug_review.py disproof-check` accepts it (one retry with `disproof-retry`; the page says when it is still missing). Run `python3 <skill>/scripts/check.py plan <work folder>` before writing the judgement. Start a fresh agent with
    only the work folder, repository path and "The judgement" in `references/reading.md`; it puts the two lists together
    in `judgement.json`, then runs `check.py <work folder>` to check it and record the reading line. It follows the
    judgement section and `references/writing.md`. If there is no fault place, it runs `page.py` itself.
