@@ -157,3 +157,15 @@ class DisproofGate(unittest.TestCase):
             bug_review.disproof_retry(self.work)
         with self.assertRaisesRegex(check.Refused, "appears more than once"):
             check.checked(self.work)
+
+    def test_a_failed_disproof_retry_is_still_reported_when_no_file_needed_the_separate_review(self):
+        bug_review.save(self.work, "bug-review.json", {"findings": []})
+        bug_review.save(self.work, "bug-batches.json", {"batches": []})
+        with contextlib.redirect_stdout(io.StringIO()):
+            bug_review.disproof_retry(self.work)
+        model = check.checked(self.work)
+        page.remember(model, self.work)
+        rendered = page.render(model)
+        self.assertIn("No usable disproof result came back, even after one retry (bug-disproof.json is missing).", rendered)
+        self.assertIn("No changed file needed the separate bug review.", rendered)
+        self.assertNotIn("unchecked", rendered.split("<h2>Likely bugs</h2>")[1].split("</section>")[0])

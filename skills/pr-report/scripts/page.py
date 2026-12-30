@@ -731,7 +731,9 @@ def body(m):
     if not m["bug_review_ran"]:
         out.append('<section><h2>Likely bugs</h2><p class="warn">The separate bug review was not completed.</p></section>')
     elif m["bug_batched"] and not m["bug_scope_files"]:
-        out.append('<section><h2>Likely bugs</h2><p>No changed file needed the separate bug review.</p></section>')
+        out.append('<section><h2>Likely bugs</h2>%s<p>No changed file needed the separate bug review.</p></section>' %
+                   ('<p class="warn">No usable disproof result came back, even after one retry (%s).</p>' % e(m["bug_disproof_missing"])
+                    if m["bug_disproof_missing"] else ""))
     else:
         rows = []
         for finding in m["bug_findings"]:
