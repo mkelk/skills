@@ -10,8 +10,8 @@ can still trust that it got the attention it needed.
 
 The report sorts every changed line into three groups: read closely, skim, and can probably be approved unread. It
 asks a few questions with the answer already drafted and proven, and a fixed rule turns the answers into a verdict. Beside the verdict it shows about how many minutes the close reading takes (25 read-closely lines and 200 words of the points a minute); it is a time, not a risk score.
-A separate bug review reads changed server and web files in bounded batches, taking long files in 300-line parts. Another reader tries to disprove its
-findings; the report lists likely bugs, folds warnings it found wrong with their reasons, and names files the reading
+A separate bug review gives bounded batches of changed server and web files to readers on the strongest model the host offers, each batch recording its model. A reader gets each changed function with a margin and its direct callers and callees, in parts of at most 300 lines, not whole files; a file whose changed lines the rules clear entirely gets no batch. Another reader tries to disprove its
+findings, and a missing or invalid disproof file is refused and retried once; the report lists likely bugs, folds warnings it found wrong with their reasons, says when the disproof pass is still missing, and names files the reading
 records did not open. The report reads git history and writes nothing to the code host.
 
 **In pictures, with a real example: [the guide](https://mkelk.github.io/skills/skills/pr-report/guide.html)**: why it helps when
@@ -59,7 +59,7 @@ notice is beside them). Keep the guide true to this README when either changes.
 
 ## What to know
 
-- The report ranks places and draws a reading line at 24% of all non-cleared changed lines, at least 40.
+- The report ranks places and draws a reading line at 24% of the non-cleared changed web and server lines, at least 40.
   Places past it fold under “If you have more time”; places holding rule-required lines stay above it. Questions in
   the fold still need answers for the verdict, and an answer to fix something still stops approval. The check records
   the line in `judgement.json`.

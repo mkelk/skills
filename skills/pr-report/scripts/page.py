@@ -700,7 +700,7 @@ def body(m):
               "" if m["report_may_leave"] else " This page holds code. The setup for this repository says the page stays on this computer.")]
 
     line = m["reading_line"]
-    out.append('<p class="note">The reading line allows %s from %s non-cleared changed lines. '
+    out.append('<p class="note">The reading line allows %s, a share of the %s non-cleared changed web and server lines. '
                'Places with rule-required lines stay above it, even when they take the total past the line.</p>' %
                (plural(line["limit"], "line"), n(line["eligible"])))
     settled = [p for p in m["places"] if p["kind"] == "settled" and not p["below_line"]]
@@ -730,18 +730,29 @@ def body(m):
     out.append('<div class="work"><section id="points">%s</section>' % "".join(point_html(numbers[x["id"]], x) for x in asked))
     if not m["bug_review_ran"]:
         out.append('<section><h2>Likely bugs</h2><p class="warn">The separate bug review was not completed.</p></section>')
+    elif m["bug_batched"] and not m["bug_scope_files"]:
+        out.append('<section><h2>Likely bugs</h2>%s<p>No changed file needed the separate bug review.</p></section>' %
+                   ('<p class="warn">No usable disproof result came back, even after one retry (%s).</p>' % e(m["bug_disproof_missing"])
+                    if m["bug_disproof_missing"] else ""))
     else:
         rows = []
         for finding in m["bug_findings"]:
             level = {1: "Minor", 2: "Moderate", 3: "Serious"}[finding["seriousness"]]
             label = "%s:%d–%d%s" % (finding["path"], finding["start"], finding["end"],
                                        " before" if finding["side"] == "old" else "")
-            state = "The disproof reader could not confirm or refute it." if finding["verdict"] == "not_confirmed" else "The disproof reader could not refute it."
+            state = {"not_confirmed": "The disproof reader could not confirm or refute it.",
+                     "unchecked": "Unchecked."}.get(finding["verdict"], "The disproof reader could not refute it.")
             rows.append('<li><h3>%s</h3><p>%s</p><p>%s · %s · %s</p><p>%s %s</p></li>' %
                         (e(finding["function"]), t(finding["what"]), e(level), a(finding["url"], label),
-                         e(state), e(finding["reason"]), ""))
-        out.append('<section><h2>Likely bugs</h2><p class="sub">A separate reader looked for bugs, then another tried to disprove each finding. These findings do not change the verdict.</p>%s</section>' %
-                   ('<ul class="settled">%s</ul>' % "".join(rows) if rows else '<p>The review found no likely bugs that survived disproof.</p>'))
+                         e(state), "" if finding["verdict"] == "unchecked" else e(finding["reason"]), ""))
+        missing = m["bug_disproof_missing"]
+        gap = ('<p class="warn">No usable disproof result came back, even after one retry (%s). These findings are unchecked.</p>' % e(missing)) if missing else ""
+        none = ('<p>The review found no likely bugs, but the disproof pass is still missing after one retry.</p>' if missing
+                else '<p>The review found no likely bugs that survived disproof.</p>')
+        sub = ("A separate reader looked for bugs. These findings do not change the verdict." if missing else
+               "A separate reader looked for bugs, then another tried to disprove each finding. These findings do not change the verdict.")
+        out.append('<section><h2>Likely bugs</h2><p class="sub">%s</p>%s%s</section>' %
+                   (sub, gap, '<ul class="settled">%s</ul>' % "".join(rows) if rows else none))
         if m["bug_disproved"]:
             rows = []
             for finding in m["bug_disproved"]:
@@ -754,7 +765,7 @@ def body(m):
     if m["bug_unread"]:
         out.append('<section><h3>Files not opened for the bug review</h3><p>The file-reading record does not show these changed files. The bug review may be incomplete.</p><ul>%s</ul></section>' %
                    "".join('<li><code>%s</code></li>' % e(path) for path in m["bug_unread"]))
-    else:
+    elif not (m["bug_batched"] and not m["bug_scope_files"]):
         scope = "every changed server and web page file in the bug review" if m["bug_batched"] else "every changed file"
         out.append('<p>The file-reading record includes %s. This record cannot prove the reader understood each file.</p>' % scope)
     out.append(gitlab_section(m["gitlab"], c["head"]))

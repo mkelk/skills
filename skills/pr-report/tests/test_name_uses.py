@@ -18,7 +18,7 @@ class ChangedNameUses(unittest.TestCase):
         repo = change(self, {SERVICE: OLD, caller: source}, {SERVICE: NEW})
         facts = measured(repo)
         self.assertEqual(facts["name_uses"]["Reserve"], {
-            "count": 1, "uses": [{"path": caller, "line": 5}]})
+            "count": 1, "uses": [{"path": caller, "line": 5, "function": [3, 7]}]})
         model = check.build(facts, judgement(), repo.path, shop())
         use = next(item for item in model["places"][0]["uses"] if item["name"] == "Reserve")
         self.assertEqual(use["count"], 1)
@@ -39,7 +39,7 @@ class ChangedNameUses(unittest.TestCase):
         repo = change(self, {csharp: cs_before, caller: caller_source}, {csharp: cs_after})
         found = measured(repo)
         self.assertIn("Delivery", {x["name"] for x in found["changed_names"]})
-        self.assertEqual(found["name_uses"]["Delivery"]["uses"], [{"path": caller, "line": 5}])
+        self.assertEqual(found["name_uses"]["Delivery"]["uses"], [{"path": caller, "line": 5, "function": [3, 6]}])
 
         ts = "web/order.ts"
         ts_before = "export interface OrderResponse {\n  total: number;\n}\n"
@@ -49,7 +49,7 @@ class ChangedNameUses(unittest.TestCase):
         repo = change(self, {ts: ts_before, view: view_source}, {ts: ts_after})
         found = measured(repo)
         self.assertIn("deliveryFee", {x["name"] for x in found["changed_names"]})
-        self.assertEqual(found["name_uses"]["deliveryFee"]["uses"], [{"path": view, "line": 2}])
+        self.assertEqual(found["name_uses"]["deliveryFee"]["uses"], [{"path": view, "line": 2, "function": [1, 3]}])
 
     def test_short_and_frequently_used_names_get_counts_only(self):
         source = os.path.join(os.path.dirname(__file__), "test_report.py")

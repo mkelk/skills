@@ -353,10 +353,6 @@ def declaration(lang, lines, number):
     return -1, "(top of file)"
 
 
-def function_of(lang, lines, number):
-    return declaration(lang, lines, number)[1]
-
-
 def same_declarations(lang, old, new):
     """{old index: new index} for the declarations of a file that are the same one before and after."""
     index = lambda text: [(i, lang.declared(line), line.strip()) for i, line in enumerate(text) if lang.declared(line)]
@@ -416,6 +412,37 @@ def declaration_range(lines, at):
     return None
 
 
+def enclosing(lang, text, n, memo):
+    """(index of the declaring line, name) of the function that holds line n. The nearest declaration above a line may
+    be an inner function that has already ended; the search then walks outward through functions (never classes) to
+    one that really holds the line, and keeps the nearest declaration when none does. memo caches ranges by index."""
+    def extent(i):
+        if i not in memo:
+            memo[i] = None if languages.TYPE.match(text[i]) else declaration_range(text, i)
+        return memo[i]
+    first, name = declaration(lang, text, n)
+    i = first
+    while i >= 0:
+        e = extent(i)
+        if e and e[0] <= n <= e[1]:
+            return i, lang.declared(text[i])
+        i -= 1
+        while i >= 0 and not lang.declared(text[i]):
+            i -= 1
+    return first, name
+
+
+def function_extents(lang, text, numbers):
+    """The line ranges of the smallest functions (never classes) that hold the given lines of a file."""
+    memo, found = {}, set()
+    for n in numbers:
+        i, _ = enclosing(lang, text, n, memo)
+        e = memo.get(i) if i >= 0 else None
+        if e and e[0] <= n <= e[1]:
+            found.add(tuple(e))
+    return [list(x) for x in sorted(found)]
+
+
 def changed_pieces(repo, lang, base, head, f, new, gone):
     """The functions and classes of a file whose code changed, a removed one included; imports and comments are not code."""
     after = blob(repo, head, f["path"]) or []
@@ -423,10 +450,11 @@ def changed_pieces(repo, lang, base, head, f, new, gone):
     same = same_declarations(lang, before, after)
     found = {}
     for side, text, numbers in (("new", after, new), ("old", before, gone)):
+        memo = {}
         for n, line in numbers.items():
             if not lang.is_code(f["path"], line):
                 continue
-            i, name = declaration(lang, text, n)
+            i, name = enclosing(lang, text, n, memo)
             # One entry for each declaration, so that two functions with one name never cover for each other.
             where = ("new", i) if side == "new" or i < 0 else ("new", same[i]) if i in same else ("old", i)
             found.setdefault(where, {"name": name, "new": [], "old": []})[side].append(n)
@@ -813,10 +841,18 @@ def collect(repo, target, rules, ends=None):
                 not_named.append(f["path"])
             elif f["status"] != "D":
                 text = blob(repo, head, f["path"]) or []
-                found = collections.defaultdict(list)
+                found, memo = collections.defaultdict(list), {}
                 for n in real_new:
-                    found[function_of(lang, text, n)].append(n)
+                    found[enclosing(lang, text, n, memo)[1]].append(n)
                 f["functions"] = {k: ranges(v) for k, v in found.items()}
+        f["extents"] = {"new": [], "old": []}
+        if f["bucket"] in ("backend", "frontend") and not f["binary"] and lang.names(f["path"]):
+            # A removal leaves no new line; the function around the place where it stood is read instead.
+            where_removed = {max(1, c) for a, b, c, d in f["hunks"] if not d}
+            for side, sha, path, numbers in (("new", head, f["path"], set(real_new) | where_removed),
+                                             ("old", base, f["old_path"], gone_old)):
+                if numbers and not (side == "new" and f["status"] == "D") and not (side == "old" and f["status"] == "A"):
+                    f["extents"][side] = function_extents(lang, blob(repo, sha, path) or [], numbers)
         if f["bucket"] in ("backend", "frontend") and lang.names(f["path"]):
             found_pieces = changed_pieces(repo, lang, base, head, f, real_new, gone_old)
             named_pieces.extend(found_pieces)
@@ -912,6 +948,13 @@ def collect(repo, target, rules, ends=None):
     named = [{"path": path, "name": name, "old": ranges(sides["old"]), "new": ranges(sides["new"])}
              for (path, name), sides in sorted(changed_names.items()) if sides["old"] or sides["new"]]
     uses = name_search.search(repo, head, rules, files, [item["name"] for item in named])
+    texts = {}
+    for item in uses.values():
+        for use in item["uses"]:
+            if use["path"] not in texts:
+                texts[use["path"]] = blob(repo, head, use["path"]) or []
+            extents = function_extents(lang, texts[use["path"]], [use["line"]]) if lang.names(use["path"]) else []
+            use["function"] = extents[0] if extents else None
     stale = stale_docs(repo, rules, head, gone_names)
     for item in rules["checklist"]:
         if item.get("stale_docs") and stale:
@@ -1190,7 +1233,8 @@ def set_aside(out, facts):
         return
     kept = ["first.json", "second.json", "judgement.json", "third.json", "third-input.json", "readings.json",
             "first.sealed.json", "second.sealed.json", "bug-review.json", "bug-reads.json", "bug-batches.json",
-            "bug-disproof.json", "bug-disproof-input.json", "check-plan.json", "stage-tokens.json"]
+            "bug-read-parts.json", "bug-disproof.json", "bug-disproof-input.json", "bug-disproof-first.json", "bug-disproof-retry.json",
+            "bug-batch-models.json", "check-plan.json", "stage-tokens.json"]
     kept.extend(name for name in os.listdir(out)
                 if re.fullmatch(r"bug-batch-\d+(?:-reads|-retry|-retry-files)?\.json", name))
     for name in kept:

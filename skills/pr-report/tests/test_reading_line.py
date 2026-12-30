@@ -46,11 +46,21 @@ class ReadingLine(unittest.TestCase):
         self.assertIn("If you have more time", rendered)
         self.assertIn('class="pt extra"', rendered)
 
-    def test_reading_budget_includes_noncleared_documentation_lines(self):
+    def test_a_large_web_and_server_change_gets_its_share_not_the_floor(self):
+        """Stated intent (1.8.0 plan, goal 1): 24% of the lines it sums, with 40 only as the least."""
+        repo, given = reading_case(self, "page.py")
+        line = check.build(measured(repo), given, repo.path, shop())["reading_line"]
+        self.assertGreater(line["eligible"], 800)
+        self.assertEqual(line["limit"], line["eligible"] * 24 // 100)
+        self.assertGreater(line["limit"], 200)
+
+    def test_reading_line_counts_only_web_and_server_lines_not_documentation(self):
+        """Stated intent (1.8.0 plan, goal 1): the line takes its share of the non-cleared changed web and server lines."""
         path = "docs/guide.html"
         guide = os.path.join(os.path.dirname(__file__), "..", "guide.html")
         with open(guide, encoding="utf-8") as f:
             source = f.read()
+        self.assertGreater(len(source.splitlines()), 300)
         repo = change(self, {SERVICE: OLD}, {SERVICE: NEW, path: source})
         measured_facts = measured(repo)
         model = check.build(measured_facts, judgement(), repo.path, shop())
@@ -59,9 +69,8 @@ class ReadingLine(unittest.TestCase):
         code_lines = sum(len(expand(code[key]) - expand(code["spacing_" + side]) -
                              expand(code["mechanical_" + side]) - expand(code["declaration_" + side]))
                          for side, key in (("new", "added"), ("old", "removed")))
-        expected = len(source.splitlines()) + code_lines
-        self.assertEqual(model["reading_line"]["eligible"], expected)
-        self.assertEqual(model["reading_line"]["limit"], max(40, expected * 24 // 100))
+        self.assertEqual(model["reading_line"]["eligible"], code_lines)
+        self.assertEqual(model["reading_line"]["limit"], max(40, code_lines * 24 // 100))
 
     def test_disproof_does_not_move_a_fault_below_the_line(self):
         path = "server/gitlab.py"
