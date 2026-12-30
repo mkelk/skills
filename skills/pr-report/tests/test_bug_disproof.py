@@ -67,6 +67,9 @@ class DisproofGate(unittest.TestCase):
             with self.subTest(update=update):
                 self.check_file(**update)
                 self.assertEqual(bug_review.disproof_problem(self.work), expected)
+        for wrong in ({"checks": "none"}, ["checks"]):
+            bug_review.save(self.work, "bug-disproof.json", wrong)
+            self.assertEqual(bug_review.disproof_problem(self.work), "bug-disproof.json needs a checks list")
         bug_review.save(self.work, "bug-disproof.json", {"checks": []})
         self.assertEqual(bug_review.disproof_problem(self.work), "finding B1-1-F01 has no check")
         self.check_file()

@@ -268,7 +268,7 @@ class BugBatches(unittest.TestCase):
         updated["repo"] = self.repo.path
         facts.set_aside(self.work, updated)
         for name in ("bug-batches.json", "bug-batch-1-retry-files.json", "bug-batch-1-reads.json",
-                     "bug-batch-models.json", "bug-disproof-retry.json"):
+                     "bug-batch-models.json", "bug-disproof-retry.json", "bug-read-parts.json"):
             self.assertFalse(os.path.exists(os.path.join(self.work, name)))
         bug_review.save(self.work, "facts.json", updated)
         self.assertEqual(len(bug_review.batches(self.work)), 1)
@@ -417,3 +417,101 @@ class BugWindows(unittest.TestCase):
         self.assertEqual(len(listing["batches"]), 2)
         self.assertEqual([b["risk_lines"] for b in listing["batches"]], [4, 0])
         self.assertEqual(listing["riskiest"], 1)
+
+
+WEB = "web/order.ts"
+OUTER_BEFORE = ("export function outer(n: number) {\n  function inner(x: number) {\n    return x + 1;\n  }\n"
+                "  const a = inner(n);\n  const b = a * 2;\n  return b;\n}\n")
+
+
+class BugWindowDefects(unittest.TestCase):
+    """Defects found reviewing 1.8.0: each test names the broken case."""
+
+    def setUp(self):
+        self.work = tempfile.mkdtemp(prefix="report-window-defects-")
+        self.addCleanup(shutil.rmtree, self.work)
+
+    def plan(self, before, after):
+        repo = change(self, before, after)
+        measured_facts = measured(repo)
+        measured_facts["repo"] = repo.path
+        bug_review.save(self.work, "facts.json", measured_facts)
+        return measured_facts, bug_review.batches(self.work)
+
+    def test_a_change_after_an_inner_function_is_read_with_the_whole_outer_function(self):
+        found, planned = self.plan({WEB: OUTER_BEFORE}, {WEB: OUTER_BEFORE.replace("a * 2", "a * 3")})
+        self.assertEqual(next(f for f in found["files"] if f["path"] == WEB)["extents"]["new"], [[1, 8]])
+        self.assertEqual(planned[0]["files"][0]["read"]["new"], [[1, 18]])
+
+    def test_a_binary_file_is_not_treated_as_cleared_and_stays_in_the_unopened_list(self):
+        found, planned = self.plan({WEB: "\x00\x01\x02\n"}, {WEB: "\x00\x01\x03\n"})
+        self.assertTrue(next(f for f in found["files"] if f["path"] == WEB)["binary"])
+        self.assertEqual([f["path"] for b in planned for f in b["files"]], [WEB])
+        self.assertEqual(bug_review.missing_batch_files(self.work, 1), [WEB])
+
+    def test_a_file_emptied_in_place_is_opened_by_reading_its_old_side(self):
+        _, planned = self.plan({PANTRY: pantry("var s = 1;")}, {PANTRY: ""})
+        self.assertEqual(planned[0]["files"][0]["new"], [])
+        shown = read_all(self.work, PANTRY, 1)
+        self.assertIn("This batch assigns no part of this file on this side.", shown)
+        self.assertEqual(bug_review.missing_batch_files(self.work, 1), [PANTRY])
+        read_all(self.work, PANTRY, 1, before=True)
+        self.assertEqual(bug_review.missing_batch_files(self.work, 1), [])
+
+    def test_a_long_callers_window_holds_the_cited_use_and_stays_bounded(self):
+        body = ["        var a%d = n + %d;" % (i, i) for i in range(1, 401)]
+        body[300] = "        pantry.SliceLoaf(2);"
+        caller = "\n".join(["public class Counter", "{", "    public void PlaceOrder()", "    {"] + body + ["    }", "}", ""])
+        renamed = pantry("var s = 1;").replace("M4(int n)", "SliceLoaf(int n)")
+        _, planned = self.plan({PANTRY: renamed, COUNTER: caller},
+                               {PANTRY: pantry("var s = 2;").replace("M4(int n)", "SliceLoaf(int n)"), COUNTER: caller})
+        context = next(f for b in planned for f in b["files"] if f["path"] == PANTRY)["context"]
+        window = next(c for c in context if c["path"] == COUNTER)
+        self.assertEqual(window["end"] - window["start"] + 1, bug_review.CONTEXT_LINES)
+        self.assertTrue(window["start"] <= 305 <= window["end"])  # the use is the 301st body line, line 305
+
+    def test_a_same_named_changed_function_in_another_file_is_still_a_candidate(self):
+        """Pantry's own changed Weigh calls Weigh(n - 1); the changed Weigh of Scale and of Other are candidates too."""
+        other = "Bakery.Orders/Other.cs"
+        other_before = SCALE_BEFORE.replace("Scale", "Other")
+        mine = lambda line: pantry("var s = 2;", line).replace("M4(int n)", "Weigh(int n)")
+        before = {PANTRY: pantry("var s = 1;", "var w = Weigh(n - 1);").replace("M4(int n)", "Weigh(int n)"),
+                  SCALE: SCALE_BEFORE, other: other_before}
+        after = {PANTRY: mine("var w = Weigh(n - 1);"), SCALE: SCALE_AFTER,
+                 other: other_before.replace("return grams;", "return grams + 2;")}
+        _, planned = self.plan(before, after)
+        context = next(f for b in planned for f in b["files"] if f["path"] == PANTRY)["context"]
+        self.assertEqual(sorted(c["why"] for c in context if c["why"].startswith("callee")),
+                         ["callee Weigh in %s" % other, "callee Weigh in %s" % SCALE])
+
+    def test_identical_windows_with_two_reasons_share_one_slot(self):
+        """Two changed names used by one caller give one window that names both."""
+        names = lambda text: text.replace("M4(int n)", "SliceLoaf(int n)").replace("M5(int n)", "SliceTwo(int n)")
+        caller = ("public class Counter\n{\n    public void PlaceOrder()\n    {\n"
+                  "        pantry.SliceLoaf(1); pantry.SliceTwo(2);\n    }\n}\n")
+        one = names(pantry("var s = 1;"))
+        two = one.replace("var s = 1;", "var s = 2;").replace("var a1 = n + 1;", "var a1 = n + 9;", 5)
+        # Change a line inside M5 as well as M4.
+        lines = two.splitlines()
+        m5 = next(i for i, line in enumerate(lines) if "SliceTwo(int n)" in line)
+        lines[m5 + 3] = "        var a2 = n + 99;"
+        _, planned = self.plan({PANTRY: one, COUNTER: caller}, {PANTRY: "\n".join(lines) + "\n", COUNTER: caller})
+        context = next(f for b in planned for f in b["files"] if f["path"] == PANTRY)["context"]
+        callers = [c for c in context if c["path"] == COUNTER]
+        self.assertEqual(len(callers), 1)
+        self.assertEqual(callers[0]["why"], "caller of SliceLoaf, caller of SliceTwo")
+
+    def test_a_part_loads_only_its_own_source(self):
+        before = {PANTRY: pantry("var s = 1;"), SCALE: SCALE_BEFORE, COUNTER: COUNTER_TEXT.replace("SliceLoaf", "Cut")}
+        after = {PANTRY: pantry("var s = 2;"), SCALE: SCALE_AFTER, COUNTER: COUNTER_TEXT}
+        self.plan(before, after)
+        calls = []
+        real = bug_review.blob
+        def spy(repo, sha, path):
+            calls.append(path)
+            return real(repo, sha, path)
+        bug_review.blob = spy
+        self.addCleanup(setattr, bug_review, "blob", real)
+        with contextlib.redirect_stdout(io.StringIO()):
+            bug_review.read_file(self.work, SCALE, batch=1, part=1)
+        self.assertEqual(sorted(set(calls)), [SCALE])
