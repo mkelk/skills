@@ -109,16 +109,27 @@ class BugChoice(unittest.TestCase):
         self.assertIn("The separate bug review was not completed.", html)
         self.assertNotIn("left out of this report by choice", html)
 
-    def test_a_search_added_back_resumes_the_batches_the_report_has(self):
+    def test_a_search_added_back_keeps_its_batches_and_spent_retries(self):
         self.facts("--bug-search", "yes")
         self.run_script("bug_review.py", "batches", self.work)
         with open(os.path.join(self.work, "bug-batches.json"), "rb") as f:
             planned = f.read()
+        self.run_script("bug_review.py", "model", self.work, "1", "the strong model")
+        self.run_script("bug_review.py", "retry", self.work, "1")
+        self.run_script("bug_review.py", "model", self.work, "1", "the strong model", "retry")
+        self.run_script("bug_review.py", "finish", self.work)
+        self.run_script("bug_review.py", "disproof-retry", self.work)
         self.run_script("bug_review.py", "choose", self.work, "no")
         self.run_script("bug_review.py", "choose", self.work, "yes")
         self.assertIn("Planned 1 batches.", self.run_script("bug_review.py", "batches", self.work).stdout)
         with open(os.path.join(self.work, "bug-batches.json"), "rb") as f:
             self.assertEqual(f.read(), planned)
+        for spent in (("retry", self.work, "1"), ("disproof-retry", self.work)):
+            self.assertIn("one ", self.run_script("bug_review.py", *spent, check=False).stderr)
+        self.readings()
+        html = self.page()
+        self.assertIn("even after one retry", html)
+        self.assertIn("Files not opened for the bug review", html)
 
     def test_a_finished_report_adds_the_search_on_the_same_readings(self):
         self.facts("--bug-search", "no")

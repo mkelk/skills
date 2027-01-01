@@ -14,9 +14,12 @@ functions with a margin of 10 lines (`read`), and the direct callers and callees
 uses list of changed names (`context`, at most 12 windows of 150 lines). `bug-batches.json` also names the `riskiest` batch,
 the one with the most changed lines in sensitive areas.
 
-A report searched before keeps its list, and `batches` returns it as it is. Start a batch reader only for a batch
-without `bug-batch-<batch id>.json`; treat the others as readers that have replied. When `bug-review.json` exists and
-`disproof-check` accepts `bug-disproof.json`, start no reader at all.
+A report searched before keeps its list and its retries; `batches` returns the list as it is. Before starting any
+reader, look at what is recorded. A first batch reader has run when `bug-batch-models.json` names the batch's `first`
+model or `bug-batch-<batch id>.json` exists: treat it as a reader that has replied. When
+`bug-batch-<batch id>-retry-files.json` exists, do not run `retry` again; start the rerun reader only if no `retry` model
+is recorded. When `disproof-check` accepts `bug-disproof.json` for the finished review, start no disproof reader. When it
+refuses and `bug-disproof-retry.json` exists, start none either: the page shows the gap.
 
 Start one fresh agent per batch, in parallel, each on the strongest model the host offers (every batch; a host that
 offers one model uses it). Right after starting a batch reader run `python3 <skill>/scripts/bug_review.py model <work folder>
