@@ -167,7 +167,7 @@ cd Ghost</code></pre>
     <p>To see the rules later, ask for <code>/pr-report setup view</code>. The local, read-only page groups the active rules into six sections and labels their source and defaults. It shows a different working-copy setup separately and cannot change the file. Add <code>--repo &lt;path&gt;</code> to choose a checkout or <code>--config &lt;path&gt;</code> to inspect an override.</p>
     <p>Then take a pull request that has already merged, so you know the outcome:</p>
 <pre><code>/pr-report 128</code></pre>
-    <p><b>With or without the bug search.</b> The report can also search the changed code for likely bugs, which is most of its price. Say which you want, or add <code>--bug-search yes</code> or <code>--bug-search no</code>. If you say nothing, the agent asks once and gives a rough price for each for your change; a run that cannot ask has to be told. A page made without the search says so, and you can ask for the search to be added later on the same readings.</p>
+    <p><b>With or without the bug search.</b> The report can also search the changed code for likely bugs, which is most of its price. Say which you want, or add <code style="white-space:nowrap">--bug-search yes</code> or <code style="white-space:nowrap">--bug-search no</code>. If you say nothing, the agent asks once and gives a rough price for each for your change; a run that cannot ask has to be told. A page made without the search says so, and you can ask for the search to be added later on the same readings.</p>
     <p>A number is found by GitHub's or GitLab's merge messages. A branch or commit works too, and <code>--base</code> and <code>--head</code> take two commits when history cannot tell where a change began.</p>
   </li>
   <li>
