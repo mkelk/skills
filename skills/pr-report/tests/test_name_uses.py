@@ -60,6 +60,15 @@ class ChangedNameUses(unittest.TestCase):
                  if path == "notes.txt"}
         self.assertEqual(found, {1, 3, 6, 7})
 
+    def test_a_thousand_long_names_are_still_all_searched(self):
+        """Stated intent (1.9.0 plan, goal 5): the same results as before, which had no limit on the names' length."""
+        wanted = ["ReserveTheNextFreeOvenSlotForACustomerOrderThatArrivedAfterTheMorningBakeNumber%04d" % i
+                  for i in range(1000)]
+        repo = change(self, {"notes.txt": wanted[0] + "\n" + wanted[-1] + "\n"}, {SERVICE: NEW})
+        head = measured(repo)["change"]["head"]
+        found = [n for path, n, _ in names.word_lines(repo.path, head, wanted) if path == "notes.txt"]
+        self.assertEqual(sorted(set(found)), [1, 2])
+
     def test_short_and_frequently_used_names_get_counts_only(self):
         source = os.path.join(os.path.dirname(__file__), "test_report.py")
         with open(source, encoding="utf-8") as f:

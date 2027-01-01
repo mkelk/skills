@@ -41,10 +41,23 @@ def grep_lines(command, head, patterns):
             process.wait()
 
 
-# Names in one pattern: more would pass what a regular expression may hold.
-PER_PATTERN = 1000
+# Characters of names in one pattern: git refuses a regular expression that compiles much larger.
+PATTERN_ROOM = 16000
 # A word to git's own -w: ASCII letters, digits and the underscore.
 WORD = "0-9A-Za-z_"
+
+
+def groups(names):
+    """The names in order, in as few groups as one pattern each can hold."""
+    group, size = [], 0
+    for name in names:
+        if group and size + len(name) + 1 > PATTERN_ROOM:
+            yield group
+            group, size = [], 0
+        group.append(name)
+        size += len(name) + 1
+    if group:
+        yield group
 
 
 def word_lines(repo, head, names):
@@ -54,8 +67,8 @@ def word_lines(repo, head, names):
     # git exits 128 where it was built without Perl patterns.
     perl = subprocess.run(["git", "-C", repo, "grep", "-q", "-P", "-e", "x", head, "--"],
                           capture_output=True).returncode in (0, 1)
-    for start in range(0, len(names), PER_PATTERN):
-        joined = "|".join(re.sub(r"([.^$*+?()\[{|\\])", r"\\\1", n) for n in names[start:start + PER_PATTERN])
+    for group in groups(names):
+        joined = "|".join(re.sub(r"([.^$*+?()\[{|\\])", r"\\\1", n) for n in group)
         pattern = ("(?<![%s])(?:%s)(?![%s])" if perl else "(^|[^%s])(%s)($|[^%s])") % (WORD, joined, WORD)
         # Read from standard input: one argument may not be as long as a thousand names.
         command = base + ["-P" if perl else "-E", "-f", "-", head, "--"]
@@ -69,8 +82,7 @@ def search(repo, head, rules, files, names):
         return found
     changed = {f["path"]: expand(f["added"]) for f in files}
     lang = languages.Languages(rules["add_ons"])
-    for start in range(0, len(wanted), PER_PATTERN):
-        chunk = wanted[start:start + PER_PATTERN]
+    for chunk in groups(wanted):
         pattern = re.compile(r"\b(?:" + "|".join(re.escape(n) for n in chunk) + r")\b")
         for path, number, line in word_lines(repo, head, chunk):
             if bucket(rules, path) not in ("backend", "frontend") or not re.search(CODE, path):

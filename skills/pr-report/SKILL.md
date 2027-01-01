@@ -70,13 +70,13 @@ with it through `--config`, as the script prints.
    issues, read-only, with the key in `PR_REPORT_GITLAB_KEY` (kept in Secrets, never typed into the chat) or with
    `--gitlab-text <saved file>`: `references/gitlab.md`. It prints a line saying what it got. Without either, go on:
    the report says that it was made without GitLab text. Tell the person which it is. `--no-gitlab` reads none, for any test of the skill's own quality.
-2. Separate bug review, only when the choice is yes; on no, skip it and the disproof steps of step 5. Follow
+2. Separate bug review, only when the choice is yes; on no, skip it, disproof included. Follow
    `references/bug-review.md`: fresh readers on the strongest model the host offers each take one
    bounded batch of changed server and web page files (the changed functions, their callers and callees, not whole files;
    each batch records its model), then another fresh reader tries to disprove each finding. The file-opening records
    expose files a batch reader did not open. Only the assigned reader runs batch reads and writes its findings; the coordinator never
    substitutes reads or findings and sends every refused batch to retry. Keep this review separate from the readings below and from the verdict.
-3. When `facts.py` has finished, start the second reader before you form your own list, so that the two are
+3. When `facts.py` has finished and the bug search is chosen, start the second reader before you form your own list, so that the two are
    independent: a fresh agent that gets only the text under "The second reader" in `references/reading.md`, the work
    folder, the repository path and the path of `<skill>/scripts/readers.py`. It writes `second.json` and seals it with
    `readers.py seal`, which puts the list out of sight. Do not read it, sealed or not, until step 5.
@@ -85,7 +85,7 @@ with it through `--config`, as the script prints.
    replied yet, wait for it. If it replied without sealing, `open --unsealed` opens its list, and the page says that it
    was not sealed. The page is refused without `first.json`, with a `second.json` that `readers.py` did not open, and
    with either list changed since: `readers.py restore <work folder>` puts both back.
-5. With the bug search: when the disproof reader stops, whether or not it wrote `bug-disproof.json`, run `bug_review.py disproof-check`. If it is refused, run `disproof-retry` once and start the disproof reader again; when that retry ends without a valid file, go on anyway, and the page says the disproof pass is still missing. With or without the search, run `python3 <skill>/scripts/check.py plan <work folder>` before writing the judgement. Start a fresh agent with
+5. With the bug search, first finish its disproof check and one retry (`references/bug-review.md`). With or without the search, run `python3 <skill>/scripts/check.py plan <work folder>` before writing the judgement. Start a fresh agent with
    only the work folder, repository path and "The judgement" in `references/reading.md`; it puts the two lists together
    in `judgement.json`, then runs `check.py <work folder>` to check it and record the reading line. It follows the
    judgement section and `references/writing.md`. If there is no fault place, it runs `page.py` itself.
@@ -108,9 +108,10 @@ with it through `--config`, as the script prints.
 ## Adding the bug search to a finished report
 
 The readings and the judgement never use the bug search, so keep them and do not run `facts.py` again. In the same
-work folder run `bug_review.py choose <work folder> yes`, then step 2, the disproof steps of step 5 and
-`python3 <skill>/scripts/page.py <work folder>`, then steps 8 and 9. Add the new stages to `stage-tokens.json`. If
-`page.py` says the change has moved, the readings are old: make a new report instead.
+work folder, before any reader starts, fetch as step 1 says and run `python3 <skill>/scripts/check.py plan <work folder>`.
+If it says the change has moved, the readings are old: start no reader and make a new report instead. Otherwise run
+`bug_review.py choose <work folder> yes`, then step 2 with its disproof check and
+`python3 <skill>/scripts/page.py <work folder>`, then steps 8 and 9. Add the new stages to `stage-tokens.json`.
 
 ## What the setup and the fixed rules decide
 

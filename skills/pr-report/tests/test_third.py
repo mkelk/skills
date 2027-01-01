@@ -63,6 +63,14 @@ class Third(unittest.TestCase):
         page.remember(model, self.repo.path)
         self.assertIn("(shortened)", page.render(model))
 
+    def test_a_reason_padded_past_400_characters_still_makes_the_page(self):
+        """Stated intent (TW3T-55): a third reader's reason never leaves a report without its page."""
+        reason = (WHY + " ") * 12
+        reason = reason[:399] + "."
+        j = judgement()
+        model = self.build(j, verdict(j, "confirmed", " " + reason + "  \n"))
+        self.assertEqual(model["places"][0]["third"]["reason"], reason)
+
     def test_the_page_says_when_no_third_reader_looked(self):
         j = judgement()
         for third, said in ((None, True), (verdict(j, "confirmed", "Nothing disproves it."), False)):

@@ -302,9 +302,9 @@ def choose(work, value=None):
 
 
 def batches(work):
-    if choice(work) is False:
-        raise ValueError("This report was asked for without the bug search. If the person now wants it, run "
-                         "choose <work folder> yes first.")
+    if choice(work) is not True:
+        raise ValueError("This report has no yes to the bug search. Ask the person if nobody has; if they want it, "
+                         "run choose <work folder> yes first.")
     if os.path.exists(os.path.join(work, "bug-batches.json")):
         raise ValueError("The batch list already exists; start a new review in a new work folder.")
     facts = load(work, "facts.json")

@@ -62,7 +62,7 @@ def shape(value, keys, where, required=()):
 def text(value, where, limit=900):
     if not isinstance(value, str) or not value.strip():
         raise Refused("%s must be a sentence" % where)
-    if len(value) > limit:
+    if len(value.strip()) > limit:
         raise Refused("%s is longer than %d characters" % (where, limit))
     return value.strip()
 
@@ -988,7 +988,12 @@ def checked(work):
     try:
         # Kept from when facts.py ran: the key is not needed, and not wanted, to make the page.
         facts["gitlab"] = stored.get("gitlab")
-        bug = read("bug-review.json") if os.path.exists(os.path.join(work, "bug-review.json")) else None
+        # After a "no", whatever an earlier search left in the folder is neither shown nor required to be whole.
+        try:
+            wanted = bug_review.choice(work) is not False
+        except (OSError, ValueError) as e:
+            raise Refused(str(e))
+        bug = read("bug-review.json") if wanted and os.path.exists(os.path.join(work, "bug-review.json")) else None
         # The validator that disproof-check uses judges the file here, so malformed JSON cannot stop the page after the
         # one retry; build validates the parsed result again to get the checks by id.
         disproof, disproof_gap = None, None
@@ -1000,7 +1005,7 @@ def checked(work):
             disproof_gap = problem
         bug_reads = read("bug-reads.json") if os.path.exists(os.path.join(work, "bug-reads.json")) else None
         bug_scope = None
-        if os.path.exists(os.path.join(work, "bug-batches.json")):
+        if wanted and os.path.exists(os.path.join(work, "bug-batches.json")):
             bug_reads = dict(bug_reads or {})
             listing = read("bug-batches.json")
             bug_scope = {f["path"] for batch in listing["batches"] for f in batch["files"]}
@@ -1022,10 +1027,7 @@ def checked(work):
             if os.path.exists(path):
                 os.unlink(path)
     model["second_sealed"] = sealed
-    try:
-        model["bug_wanted"] = bug_review.choice(work) is not False
-    except (OSError, ValueError) as e:
-        raise Refused(str(e))
+    model["bug_wanted"] = wanted
     return model
 
 

@@ -35,6 +35,33 @@ def reading_case(test, source_name="gitlab.py", beside=()):
     return repo, given
 
 
+def code(lines, word="slot"):
+    return "".join("%s_%d = %d\n" % (word, i, i) for i in range(lines))
+
+
+def ceiling_case(test, sizes, new, flagged):
+    """Which places stay above the line: one for each file of `sizes`, in that order, then the checkout's removed
+    condition, which a fixed rule requires. Each size is the file's changed code lines."""
+    beside = {"server/beside%d.py" % i: code(199) for i in range(12)}
+    before = {} if new else {path: "start = 0\n" for path in sizes}
+    repo = change(test, dict(before, **{SERVICE: OLD}),
+                  dict({path: before.get(path, "") + code(n) for path, n in sizes.items()}, **beside,
+                       **{SERVICE: NEW}))
+    given = judgement()
+    base = given["places"][0]
+    base.update(kind="decide", checklist=["tests-off"] if flagged else [])
+    given["checklist"]["tests-off"]["flag"] = flagged
+    first = 1 if new else 2
+    given["places"] = [dict(copy.deepcopy(base), title=path, proof=[{"path": path, "line": first}],
+                            ranges=[{"path": path, "start": first, "end": first + n - 1}])
+                       for path, n in sizes.items()]
+    given["places"].append(dict(copy.deepcopy(judgement()["places"][0]), title="The checkout loses a condition",
+                                kind="decide"))
+    given["skim_reasons"]["Desk"] = "The other new lines only set numbers."
+    line = check.build(measured(repo), given, repo.path, shop())["reading_line"]
+    return [p["above"] for p in line["places"]]
+
+
 class ReadingLine(unittest.TestCase):
     def test_large_place_folds_and_required_place_stays_above(self):
         repo, given = reading_case(self)
@@ -113,25 +140,17 @@ class ReadingLine(unittest.TestCase):
                 place = next(p for p in model["places"] if p["title"] == "The helper changes")
                 self.assertEqual(place["below_line"], folded)
 
-    def test_flagged_and_large_file_places_stop_at_3000_lines_and_fixed_rule_places_stay(self):
-        """Stated intent (1.9.0 plan, goal 6): flagged and large-file places stay only while the must-read lines are at
-        most 3,000; a place with lines a fixed rule requires always stays."""
-        names = ("facts.py", "check.py", "page.py", "bug_review.py")
-        repo, given = reading_case(self, names[0], names[1:])
-        flagged = given["places"][0]
-        flagged.update(kind="decide", checklist=["tests-off"])
-        places = [dict(copy.deepcopy(flagged), title=name, proof=[{"path": "server/" + name, "line": 1}],
-                       ranges=[{"path": "server/" + name, "start": 1, "end": len(script(name).splitlines())}])
-                  for name in names]
-        given["places"] = places + [given["places"][1]]
-        given["checklist"]["tests-off"]["flag"] = True
-        line = check.build(measured(repo), given, repo.path, shop())["reading_line"]
-        held = [sum(b - a + 1 for x in p["lines"] for a, b in x["ranges"]) for p in line["places"]]
-        above = [p["above"] for p in line["places"]]
-        self.assertGreater(sum(held[:4]), 3000)
-        # The third large file would pass 3,000; the smaller fourth still fits; the checkout's fixed rule holds it.
-        self.assertEqual(above, [True, True, False, True, True])
-        self.assertLessEqual(sum(n for n, p in zip(held[:4], above) if p), 3000)
+    def test_flagged_places_stop_when_the_lines_above_pass_3000_and_fixed_rule_places_stay(self):
+        """Stated intent (1.9.0 plan, goal 6): a flagged place stays while the must-read lines are at most 3,000; a
+        place with lines a fixed rule requires always stays. No file here is new."""
+        sizes = {"server/a.py": 1500, "server/b.py": 1500, "server/c.py": 1}
+        self.assertEqual(ceiling_case(self, sizes, new=False, flagged=True), [True, True, False, True])
+
+    def test_large_new_file_places_stop_when_the_lines_above_pass_3000(self):
+        """Stated intent (1.9.0 plan, goal 6): the same ceiling for a place only a large new file requires. The files
+        beside them keep the code large enough that 60% of it is more than 3,000 lines."""
+        sizes = {"server/a.py": 1500, "server/b.py": 1500, "server/c.py": 200}
+        self.assertEqual(ceiling_case(self, sizes, new=True, flagged=False), [True, True, False, True])
 
     def test_flagged_checklist_place_is_not_folded(self):
         repo, given = reading_case(self)

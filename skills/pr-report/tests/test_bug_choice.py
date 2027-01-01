@@ -26,10 +26,26 @@ class BugChoice(unittest.TestCase):
         return self.run_script("facts.py", "change", "--repo", self.repo.path, "--config", SHOP, "--out", self.work,
                                *args).stdout
 
+    def write(self, name, value):
+        with open(os.path.join(self.work, name), "w", encoding="utf-8") as f:
+            json.dump(value, f)
+
+    def readings(self):
+        """Both readers' lists and the judgement, as a finished report holds them."""
+        self.write("first.json", {"places": []})
+        self.write("second.json", {"findings": []})
+        self.run_script("readers.py", "seal", self.work)
+        self.run_script("readers.py", "open", self.work)
+        self.write("judgement.json", judgement())
+
+    def kept(self):
+        out = {}
+        for name in ("first.json", "second.json", "judgement.json"):
+            with open(os.path.join(self.work, name), "rb") as f:
+                out[name] = f.read()
+        return out
+
     def page(self):
-        for name, value in (("first.json", {"places": []}), ("judgement.json", judgement())):
-            with open(os.path.join(self.work, name), "w", encoding="utf-8") as f:
-                json.dump(value, f)
         out = os.path.join(self.work, "page.html")
         self.run_script("page.py", self.work, "--out", out)
         with open(out, encoding="utf-8") as f:
@@ -52,21 +68,44 @@ class BugChoice(unittest.TestCase):
     def test_a_report_made_without_the_search_says_it_was_left_out(self):
         self.facts("--bug-search", "no")
         refused = self.run_script("bug_review.py", "batches", self.work, check=False)
-        self.assertIn("without the bug search", refused.stderr)
+        self.assertIn("no yes to the bug search", refused.stderr)
+        self.readings()
         html = self.page()
-        self.assertIn("left out of this report by choice", html)
+        self.assertIn("<h2>Bug search</h2><p>The separate bug search was left out of this report by choice.", html)
         for absent in ("was not completed", "Files not opened for the bug review", "file-reading record includes"):
             self.assertNotIn(absent, html)
 
+    def test_without_a_choice_no_reader_is_started_and_no_batch_is_planned(self):
+        said = self.facts()
+        self.assertIn("Start no reader until the bug search is chosen", said)
+        refused = self.run_script("bug_review.py", "batches", self.work, check=False)
+        self.assertIn("no yes to the bug search", refused.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.work, "bug-batches.json")))
+
+    def test_a_no_leaves_an_earlier_search_in_the_folder_off_the_page(self):
+        self.facts("--bug-search", "yes")
+        self.write("bug-review.json", {"findings": [{"id": "B1-1-F01", "path": "Bakery.Orders/CheckoutDesk.cs",
+                   "start": 5, "end": 5, "function": "Place", "what_goes_wrong": "A full oven takes the order.",
+                   "seriousness": 2}]})
+        self.run_script("bug_review.py", "choose", self.work, "no")
+        self.readings()
+        html = self.page()
+        self.assertIn("left out of this report by choice", html)
+        self.assertNotIn("A full oven takes the order.", html)
+
     def test_a_wanted_search_that_did_not_finish_is_still_not_completed(self):
         self.facts("--bug-search", "yes")
+        self.readings()
         html = self.page()
         self.assertIn("The separate bug review was not completed.", html)
         self.assertNotIn("left out of this report by choice", html)
 
     def test_a_finished_report_adds_the_search_on_the_same_readings(self):
         self.facts("--bug-search", "no")
+        self.readings()
         self.page()
+        kept = self.kept()
+        self.run_script("check.py", "plan", self.work)
         self.run_script("bug_review.py", "choose", self.work, "yes")
         self.run_script("bug_review.py", "batches", self.work)
         with open(os.path.join(self.work, "bug-batches.json"), encoding="utf-8") as f:
@@ -86,6 +125,7 @@ class BugChoice(unittest.TestCase):
         html = self.page()
         self.assertIn("The review found no likely bugs that survived disproof.", html)
         self.assertNotIn("left out of this report by choice", html)
+        self.assertEqual(self.kept(), kept)
 
 
 if __name__ == "__main__":

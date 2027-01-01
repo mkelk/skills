@@ -34,8 +34,8 @@ for each finding. A second fresh agent gets only the section "The disproof reade
 When that reader stops, whether or not the file exists, the coordinator runs `python3 <skill>/scripts/bug_review.py disproof-check <work folder>`. It refuses a missing or invalid file: it
 needs exactly one check for each finding, with its own stamp, a verdict and a reason; with no findings it needs
 `{"checks": []}`. When it refuses, run `disproof-retry <work folder>` once and start one fresh disproof reader again with
-the same input. If the file is still refused, run the judgement anyway: the report is made and its page says that the
-disproof pass is still missing after one retry, listing the findings as unchecked.
+the same input. If the file is still refused, go on anyway: the page says that the disproof pass is still missing after
+one retry and lists the findings as unchecked. Then return to the step that sent you here.
 
 The page lists confirmed and unresolved findings as likely bugs, with the disproof result. It folds findings proved
 wrong with their reasons. It names unopened server and web files in the batches, including binary files. The file record is not

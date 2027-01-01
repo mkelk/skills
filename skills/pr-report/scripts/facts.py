@@ -1320,8 +1320,11 @@ def main():
         print("\n".join(refs_read(a.repo, hosts.host(rules), facts["change"], a.target)))
     if a.sorting:
         print(sorting(facts))
-    print("%d changed lines in %d files. Start the second reader, read %s, write your own first.json and hand it in "
-          "with readers.py open." % (facts["totals"]["lines"], facts["totals"]["files"], os.path.join(out, "candidates.md")))
+    chosen = a.bug_search is not None or bug_review.choice(out) is not None
+    print("%d changed lines in %d files. %s the second reader, read %s, write your own first.json and hand it in "
+          "with readers.py open." % (facts["totals"]["lines"], facts["totals"]["files"], "Start" if chosen else
+                                    "Start no reader until the bug search is chosen, as asked below. Then start",
+                                    os.path.join(out, "candidates.md")))
     g = facts["gitlab"]
     print("GitLab text: %s." % ("none, because %s" % g["why"] if g["source"] == "none" else
           "%s, %d comments, %d issues%s" % ("read from GitLab" if g["source"] == "gitlab" else "from the saved file",

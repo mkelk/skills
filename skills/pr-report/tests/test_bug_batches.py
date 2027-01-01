@@ -37,6 +37,12 @@ def open_file(work, path, batch):
     return shown
 
 
+def wanted_batches(work):
+    """Batches are planned only after the person said yes to the bug search."""
+    bug_review.save(work, bug_review.CHOICE, {"wanted": True})
+    return bug_review.batches(work)
+
+
 def finish_review(work, model="claude-opus-5-6"):
     for batch in bug_review.load(work, "bug-batches.json")["batches"]:
         bug_review.record_model(work, batch["id"], model)
@@ -72,7 +78,7 @@ class BugBatches(unittest.TestCase):
         facts = measured(repo)
         facts["repo"] = repo.path
         bug_review.save(self.work, "facts.json", facts)
-        planned = bug_review.batches(self.work)
+        planned = wanted_batches(self.work)
         self.assertGreater(len(planned), 1)
         self.assertTrue(all(len(b["files"]) <= 20 and b["changed_lines"] <= 1500 for b in planned))
         self.assertEqual(sum(b["changed_lines"] for b in planned),
@@ -91,7 +97,7 @@ class BugBatches(unittest.TestCase):
         measured_facts = measured(repo)
         measured_facts["repo"] = repo.path
         bug_review.save(self.work, "facts.json", measured_facts)
-        planned = bug_review.batches(self.work)
+        planned = wanted_batches(self.work)
         self.assertGreater(len(planned), 1)
         changed_file = next(f for f in measured_facts["files"] if f["path"] == path)
         for old, old_count, new, new_count in changed_file["hunks"]:
@@ -118,7 +124,7 @@ class BugBatches(unittest.TestCase):
         measured_facts = measured(repo)
         measured_facts["repo"] = repo.path
         bug_review.save(self.work, "facts.json", measured_facts)
-        planned = bug_review.batches(self.work)
+        planned = wanted_batches(self.work)
         self.assertEqual([len(b["files"]) for b in planned], [20, 1])
         self.assertEqual([b["changed_lines"] for b in planned], [20, 1])
 
@@ -133,7 +139,7 @@ class BugBatches(unittest.TestCase):
         measured_facts = measured(repo)
         measured_facts["repo"] = repo.path
         bug_review.save(self.work, "facts.json", measured_facts)
-        bug_review.batches(self.work)
+        wanted_batches(self.work)
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             with self.assertRaisesRegex(ValueError, "Read part 1 next"):
@@ -154,7 +160,7 @@ class BugBatches(unittest.TestCase):
         self.assertEqual(bug_review.missing_batch_files(self.work, 1), [])
 
     def test_batch_refuses_global_read_until_its_own_reader_opens_file(self):
-        planned = bug_review.batches(self.work)
+        planned = wanted_batches(self.work)
         self.assertEqual(len(planned), 1)
         self.assertEqual([f["path"] for f in planned[0]["files"]], [SERVICE])
         with contextlib.redirect_stdout(io.StringIO()):
@@ -173,7 +179,7 @@ class BugBatches(unittest.TestCase):
         bug_review.save(self.work, "facts.json", measured_facts)
         bug_review.save(self.work, "first.json", {"places": []})
         bug_review.save(self.work, "judgement.json", judgement())
-        bug_review.batches(self.work)
+        wanted_batches(self.work)
         bug_review.save(self.work, "bug-batch-1.json", {"findings": []})
         self.assertEqual(check.checked(self.work)["bug_unread"], [SERVICE])
         with contextlib.redirect_stdout(io.StringIO()):
@@ -184,7 +190,7 @@ class BugBatches(unittest.TestCase):
         self.assertIn("every changed server and web page file in the bug review", page.render(model))
 
     def test_missing_findings_reruns_every_file_and_does_not_claim_success(self):
-        bug_review.batches(self.work)
+        wanted_batches(self.work)
         with contextlib.redirect_stdout(io.StringIO()):
             open_file(self.work, SERVICE, 1)
         with self.assertRaisesRegex(ValueError, "Batch 1 has no findings file; run retry"):
@@ -209,7 +215,7 @@ class BugBatches(unittest.TestCase):
         measured_facts = measured(repo)
         measured_facts["repo"] = repo.path
         bug_review.save(self.work, "facts.json", measured_facts)
-        batches = bug_review.batches(self.work)
+        batches = wanted_batches(self.work)
         self.assertEqual(len(batches), 2)
         finding = {"id": "F01", "path": path, "start": 1, "end": 1, "function": "collect",
                    "what_goes_wrong": "The report can leave a changed line uncounted.", "seriousness": 2}
@@ -224,7 +230,7 @@ class BugBatches(unittest.TestCase):
         self.assertEqual(bug_review.unfinished_files(self.work), [path])
 
     def test_invalid_finding_reports_its_first_fault_and_can_be_corrected(self):
-        bug_review.batches(self.work)
+        wanted_batches(self.work)
         with contextlib.redirect_stdout(io.StringIO()):
             open_file(self.work, SERVICE, 1)
         finding = {"id": "F03", "path": SERVICE, "start": 5, "end": 5, "function": "Reserve",
@@ -244,7 +250,7 @@ class BugBatches(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.work, "bug-batch-1-retry-files.json")))
 
     def test_invalid_findings_get_one_complete_rerun(self):
-        bug_review.batches(self.work)
+        wanted_batches(self.work)
         bug_review.save(self.work, "bug-batch-1.json", {"findings": [{"id": "F01", "path": SERVICE}]})
         with contextlib.redirect_stdout(io.StringIO()):
             open_file(self.work, SERVICE, 1)
@@ -257,7 +263,7 @@ class BugBatches(unittest.TestCase):
         self.assertEqual(bug_review.unfinished_files(self.work), [])
 
     def test_new_change_sets_batch_records_aside(self):
-        bug_review.batches(self.work)
+        wanted_batches(self.work)
         with contextlib.redirect_stdout(io.StringIO()):
             bug_review.retry(self.work, 1)
             open_file(self.work, SERVICE, 1)
@@ -271,10 +277,10 @@ class BugBatches(unittest.TestCase):
                      "bug-batch-models.json", "bug-disproof-retry.json", "bug-read-parts.json"):
             self.assertFalse(os.path.exists(os.path.join(self.work, name)))
         bug_review.save(self.work, "facts.json", updated)
-        self.assertEqual(len(bug_review.batches(self.work)), 1)
+        self.assertEqual(len(wanted_batches(self.work)), 1)
 
     def test_retry_is_once_and_unopened_file_remains_visible(self):
-        bug_review.batches(self.work)
+        wanted_batches(self.work)
         bug_review.save(self.work, "bug-batch-1.json", {"findings": []})
         with contextlib.redirect_stdout(io.StringIO()):
             bug_review.retry(self.work, 1)
@@ -325,7 +331,7 @@ class BugWindows(unittest.TestCase):
         measured_facts = measured(repo)
         measured_facts["repo"] = repo.path
         bug_review.save(self.work, "facts.json", measured_facts)
-        return bug_review.batches(self.work)
+        return wanted_batches(self.work)
 
     def test_reader_gets_the_changed_function_with_a_margin_and_not_the_whole_file(self):
         planned = self.plan({PANTRY: pantry("var s = 1;")}, {PANTRY: pantry("var s = 2;")})
@@ -436,7 +442,7 @@ class BugWindowDefects(unittest.TestCase):
         measured_facts = measured(repo)
         measured_facts["repo"] = repo.path
         bug_review.save(self.work, "facts.json", measured_facts)
-        return measured_facts, bug_review.batches(self.work)
+        return measured_facts, wanted_batches(self.work)
 
     def test_a_change_after_an_inner_function_is_read_with_the_whole_outer_function(self):
         found, planned = self.plan({WEB: OUTER_BEFORE}, {WEB: OUTER_BEFORE.replace("a * 2", "a * 3")})
@@ -533,7 +539,7 @@ class BugReadReceipts(unittest.TestCase):
         measured_facts = measured(repo)
         measured_facts["repo"] = repo.path
         bug_review.save(self.work, "facts.json", measured_facts)
-        return measured_facts, bug_review.batches(self.work)
+        return measured_facts, wanted_batches(self.work)
 
     def unavailable(self, wanted):
         real = bug_review.blob

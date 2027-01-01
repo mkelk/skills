@@ -63,14 +63,15 @@ notice is beside them). Keep the guide true to this README when either changes.
 
 - The report ranks places and draws a reading line at 24% of the non-cleared changed web and server lines, at least 40.
   Places past it fold under “If you have more time”; places holding lines a fixed rule requires stay above it. A place
-  needed only for a large new file or a flagged checklist item stays above it while the lines there are at most 3,000
-  (a large new file also at most 60% of the code). Questions in
+  needed only for a large new file or a flagged checklist item stays above it while all the non-cleared changed web and
+  server lines above the line, counted together, number at most 3,000 (for a large new file, also at most 60% of all
+  such lines). Questions in
   the fold still need answers for the verdict, and an answer to fix something still stops approval. The check records
   the line in `judgement.json`.
 - Each place lists whole-word uses of its changed names outside changed lines. Names under four characters or with more
   than 30 uses show a count only; other names link up to five uses.
 - A fresh agent writes the judgement and page after `check.py plan` lists the functions and lines the check needs.
-  It starts after bug disproof, writes the page itself when there are no faults, and otherwise returns after the third
+  It starts after bug disproof when the search was chosen, writes the page itself when there are no faults, and otherwise returns after the third
   reader; a new agent takes over if the host cannot resume it. Per-stage token counts are kept when available.
 - For a GitLab merge request it can also read the description, review comments, approvals, pipeline result and closed
   issues, read-only, with a `read_api` key kept in Secrets (`PR_REPORT_GITLAB_KEY`), or from a saved file. Without

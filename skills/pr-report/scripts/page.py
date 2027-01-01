@@ -702,8 +702,8 @@ def body(m):
     line = m["reading_line"]
     out.append('<p class="note">The reading line allows %s, a share of the %s non-cleared changed web and server lines. '
                'Places with lines a fixed rule requires stay above it, even when they take the total past the line. A place '
-               'needed only for a large new file or a flagged checklist item stays above it while the lines there number '
-               'at most %s; for a large new file, also at most %d%% of the code.</p>' %
+               'needed only for a large new file or a flagged checklist item stays above it while all those lines above '
+               'the line, counted together, number at most %s; for a large new file, also at most %d%% of them all.</p>' %
                (plural(line["limit"], "line"), n(line["eligible"]), n(line["ceiling"]), LARGE_FILE_PERCENT))
     settled = [p for p in m["places"] if p["kind"] == "settled" and not p["below_line"]]
     extra_settled = [p for p in m["places"] if p["kind"] == "settled" and p["below_line"]]
@@ -732,8 +732,8 @@ def body(m):
     out.append('<div class="work"><section id="points">%s</section>' % "".join(point_html(numbers[x["id"]], x) for x in asked))
     left_out = not m["bug_review_ran"] and not m["bug_wanted"]
     if left_out:
-        out.append('<section><h2>Likely bugs</h2><p>The separate bug search was left out of this report by choice, so '
-                   'it lists no likely bugs. The points the readers raised were still checked as usual.</p></section>')
+        out.append('<section><h2>Bug search</h2><p>The separate bug search was left out of this report by choice. The '
+                   'points the readers raised were still checked as usual.</p></section>')
     elif not m["bug_review_ran"]:
         out.append('<section><h2>Likely bugs</h2><p class="warn">The separate bug review was not completed.</p></section>')
     elif m["bug_batched"] and not m["bug_scope_files"]:

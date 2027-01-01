@@ -8,7 +8,7 @@
 - Always write the page when a third reader's reason is long: the prompt states the 400-character limit, and a longer reason is shortened at a word and marked.
 - Give the batch reader and the disproof reader their own sections in `references/bug-review.md`, and tell each to start no helpers.
 - Search for all changed names with one joined pattern, and for all possibly stale names with one search: the same results, much faster on a large change.
-- Keep a place that only a large new file or a flagged checklist item requires above the reading line only while the lines there are at most 3,000, for a large new file also at most 60% of the code. Lines a fixed rule requires always stay.
+- Keep a place that only a large new file or a flagged checklist item requires above the reading line only while all non-cleared changed web and server lines above it, counted together, number at most 3,000, for a large new file also at most 60% of all such lines. Lines a fixed rule requires always stay.
 
 ## 1.8.0
 
