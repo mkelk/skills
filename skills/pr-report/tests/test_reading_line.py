@@ -130,7 +130,7 @@ class ReadingLine(unittest.TestCase):
         self.assertEqual(after["counts"], before["counts"])
 
     def test_a_large_new_file_keeps_its_required_place_above_up_to_60_percent_of_the_code(self):
-        """Stated intent (1.9.0 plan, goal 6): such a place stays while the must-read lines are at most 60% of the
+        """Stated intent (1.9.0): such a place stays while the must-read lines are at most 60% of the
         report's code. dotnet.py (205 lines) is about half of the code beside gitlab.py and keys.py, and nearly all of
         it alone."""
         for beside, folded in ((("gitlab.py", "keys.py"), False), ((), True)):
@@ -141,13 +141,13 @@ class ReadingLine(unittest.TestCase):
                 self.assertEqual(place["below_line"], folded)
 
     def test_flagged_places_stop_when_the_lines_above_pass_3000_and_fixed_rule_places_stay(self):
-        """Stated intent (1.9.0 plan, goal 6): a flagged place stays while the must-read lines are at most 3,000; a
+        """Stated intent (1.9.0): a flagged place stays while the must-read lines are at most 3,000; a
         place with lines a fixed rule requires always stays. No file here is new."""
         sizes = {"server/a.py": 1500, "server/b.py": 1500, "server/c.py": 1}
         self.assertEqual(ceiling_case(self, sizes, new=False, flagged=True), [True, True, False, True])
 
     def test_large_new_file_places_stop_when_the_lines_above_pass_3000(self):
-        """Stated intent (1.9.0 plan, goal 6): the same ceiling for a place only a large new file requires. The files
+        """Stated intent (1.9.0): the same ceiling for a place only a large new file requires. The files
         beside them keep the code large enough that 60% of it is more than 3,000 lines."""
         sizes = {"server/a.py": 1500, "server/b.py": 1500, "server/c.py": 200}
         self.assertEqual(ceiling_case(self, sizes, new=True, flagged=False), [True, True, False, True])

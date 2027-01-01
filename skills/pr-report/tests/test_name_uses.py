@@ -3,6 +3,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from test_report import SERVICE, OLD, NEW, change, judgement, measured, shop
 import check
@@ -52,7 +53,7 @@ class ChangedNameUses(unittest.TestCase):
         self.assertEqual(found["name_uses"]["deliveryFee"]["uses"], [{"path": view, "line": 2, "function": [1, 3]}])
 
     def test_the_joined_pattern_finds_only_whole_names_as_written(self):
-        """Stated intent (1.9.0 plan, goal 5): one escaped pattern, with the same results as a search for each name."""
+        """Stated intent (1.9.0): one escaped pattern, with the same results as a search for each name."""
         text = "a.b\naxb\n--dry-run now\nx--dry-runs\nReserveExtra(1)\nReserve(2)\n$total + total\n"
         repo = change(self, {"notes.txt": text}, {SERVICE: NEW})
         head = measured(repo)["change"]["head"]
@@ -61,12 +62,22 @@ class ChangedNameUses(unittest.TestCase):
         self.assertEqual(found, {1, 3, 6, 7})
 
     def test_a_thousand_long_names_are_still_all_searched(self):
-        """Stated intent (1.9.0 plan, goal 5): the same results as before, which had no limit on the names' length."""
+        """Stated intent (1.9.0): the same results as before, which had no limit on the names' length."""
         wanted = ["ReserveTheNextFreeOvenSlotForACustomerOrderThatArrivedAfterTheMorningBakeNumber%04d" % i
                   for i in range(1000)]
         repo = change(self, {"notes.txt": wanted[0] + "\n" + wanted[-1] + "\n"}, {SERVICE: NEW})
         head = measured(repo)["change"]["head"]
         found = [n for path, n, _ in names.word_lines(repo.path, head, wanted) if path == "notes.txt"]
+        self.assertEqual(sorted(set(found)), [1, 2])
+
+    def test_long_names_outside_ascii_are_still_all_searched(self):
+        """Stated intent (1.9.0): the same results as before, which had no limit on the names' length."""
+        wanted = ["\u7a93" * 500 + "%02d" % i for i in range(40)]
+        repo = change(self, {"notes.txt": wanted[0] + "\n" + wanted[-1] + "\n"}, {SERVICE: NEW})
+        head = measured(repo)["change"]["head"]
+        # In this locale git compiles a pattern byte by byte, which is where a count of characters falls short.
+        with mock.patch.dict(os.environ, {"LC_ALL": "C"}):
+            found = [n for path, n, _ in names.word_lines(repo.path, head, wanted) if path == "notes.txt"]
         self.assertEqual(sorted(set(found)), [1, 2])
 
     def test_short_and_frequently_used_names_get_counts_only(self):

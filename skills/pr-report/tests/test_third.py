@@ -50,7 +50,7 @@ class Third(unittest.TestCase):
         self.assertIn("tried to prove this wrong and could not", page.render(model))
 
     def test_a_long_reason_is_shortened_and_marked_instead_of_costing_the_page(self):
-        """Stated intent (1.9.0 plan, goal 3): the third reader is told 400 characters, and a longer reason is
+        """Stated intent (1.9.0): the third reader is told 400 characters, and a longer reason is
         shortened and marked."""
         j = judgement()
         model = self.build(j, verdict(j, "confirmed", " ".join([WHY] * 12)))
@@ -64,7 +64,7 @@ class Third(unittest.TestCase):
         self.assertIn("(shortened)", page.render(model))
 
     def test_a_reason_padded_past_400_characters_still_makes_the_page(self):
-        """Stated intent (TW3T-55): a third reader's reason never leaves a report without its page."""
+        """Stated intent (1.9.0): a long or padded third reader reason never leaves a report without its page."""
         reason = (WHY + " ") * 12
         reason = reason[:399] + "."
         j = judgement()

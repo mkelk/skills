@@ -305,9 +305,13 @@ def batches(work):
     if choice(work) is not True:
         raise ValueError("This report has no yes to the bug search. Ask the person if nobody has; if they want it, "
                          "run choose <work folder> yes first.")
-    if os.path.exists(os.path.join(work, "bug-batches.json")):
-        raise ValueError("The batch list already exists; start a new review in a new work folder.")
     facts = load(work, "facts.json")
+    if os.path.exists(os.path.join(work, "bug-batches.json")):
+        # Planned again it would disown the reads and findings already recorded against it.
+        listing = load(work, "bug-batches.json")
+        if (listing["base"], listing["head"]) != (facts["change"]["base"], facts["change"]["head"]):
+            raise ValueError("The batch list belongs to a different change.")
+        return listing["batches"]
     out, riskiest = plan_batches(facts)
     save(work, "bug-batches.json", {"base": facts["change"]["base"], "head": facts["change"]["head"],
                                     "riskiest": riskiest, "batches": out})

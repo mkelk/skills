@@ -703,7 +703,8 @@ def body(m):
     out.append('<p class="note">The reading line allows %s, a share of the %s non-cleared changed web and server lines. '
                'Places with lines a fixed rule requires stay above it, even when they take the total past the line. A place '
                'needed only for a large new file or a flagged checklist item stays above it while all those lines above '
-               'the line, counted together, number at most %s; for a large new file, also at most %d%% of them all.</p>' %
+               'the line, counted together, number at most %s; for a large new file, also at most %d%% of all non-cleared '
+               'changed web and server lines in the change.</p>' %
                (plural(line["limit"], "line"), n(line["eligible"]), n(line["ceiling"]), LARGE_FILE_PERCENT))
     settled = [p for p in m["places"] if p["kind"] == "settled" and not p["below_line"]]
     extra_settled = [p for p in m["places"] if p["kind"] == "settled" and p["below_line"]]

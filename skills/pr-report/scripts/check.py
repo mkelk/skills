@@ -62,7 +62,7 @@ def shape(value, keys, where, required=()):
 def text(value, where, limit=900):
     if not isinstance(value, str) or not value.strip():
         raise Refused("%s must be a sentence" % where)
-    if len(value.strip()) > limit:
+    if len(value) > limit:
         raise Refused("%s is longer than %d characters" % (where, limit))
     return value.strip()
 
@@ -287,9 +287,12 @@ VERDICTS = ("confirmed", "not_confirmed", "wrong")
 
 def shortened(reason, limit):
     """A reason over the limit, cut at a word and marked: a wordy reader must not cost the person the page."""
-    if not isinstance(reason, str) or len(reason.strip()) <= limit:
+    if not isinstance(reason, str):
         return reason
-    cut = reason.strip()[:limit - len(SHORTENED) + 1]
+    reason = reason.strip()
+    if len(reason) <= limit:
+        return reason
+    cut = reason[:limit - len(SHORTENED) + 1]
     words = cut.rsplit(None, 1)
     return (words[0] if len(words) > 1 else cut[:-1]) + SHORTENED
 
@@ -1003,7 +1006,7 @@ def checked(work):
                 raise Refused("the independent bug disproof pass is refused: %s; run bug_review.py disproof-check, "
                               "then disproof-retry once" % problem)
             disproof_gap = problem
-        bug_reads = read("bug-reads.json") if os.path.exists(os.path.join(work, "bug-reads.json")) else None
+        bug_reads = read("bug-reads.json") if wanted and os.path.exists(os.path.join(work, "bug-reads.json")) else None
         bug_scope = None
         if wanted and os.path.exists(os.path.join(work, "bug-batches.json")):
             bug_reads = dict(bug_reads or {})

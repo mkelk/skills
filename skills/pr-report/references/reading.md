@@ -95,7 +95,7 @@ for word, so the person's answer is still theirs.
 
 Order places by what would most likely stop an approval. The check ranks those both readers named first, then faults,
 decisions and settled places, preserving their order within each rank. It puts the reading line at 24% of the non-cleared
-changed web and server lines, at least 40 lines. Documentation, tests and other files do not raise it. A place holding lines a fixed rule requires stays above it; one needed only for a large new file or a flagged item stays while all those lines above the line, counted together, are at most 3,000 (a large new file: also at most 60% of them all). Other places past
+changed web and server lines, at least 40 lines. Documentation, tests and other files do not raise it. A place holding lines a fixed rule requires stays above it; one needed only for a large new file or a flagged item stays while all those lines above the line, counted together, are at most 3,000 (a large new file: also at most 60% of all such lines in the change). Other places past
 it fold under "If you have more time". Questions in that fold still count in the fixed verdict. Each has a `kind`:
 
 - `settled`: reading the code answers it. No test is run, so a test is never what settles it. Give the answer and its

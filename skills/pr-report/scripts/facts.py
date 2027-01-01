@@ -1234,7 +1234,7 @@ def set_aside(out, facts):
     kept = ["first.json", "second.json", "judgement.json", "third.json", "third-input.json", "readings.json",
             "first.sealed.json", "second.sealed.json", "bug-review.json", "bug-reads.json", "bug-batches.json",
             "bug-read-parts.json", "bug-disproof.json", "bug-disproof-input.json", "bug-disproof-first.json", "bug-disproof-retry.json",
-            "bug-batch-models.json", "check-plan.json", "stage-tokens.json"]
+            "bug-batch-models.json", "check-plan.json", "stage-tokens.json", bug_review.CHOICE]
     kept.extend(name for name in os.listdir(out)
                 if re.fullmatch(r"bug-batch-\d+(?:-reads|-retry|-retry-files)?\.json", name))
     for name in kept:

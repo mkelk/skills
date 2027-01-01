@@ -41,21 +41,29 @@ def grep_lines(command, head, patterns):
             process.wait()
 
 
-# Characters of names in one pattern: git refuses a regular expression that compiles much larger.
+# Bytes of escaped names in one pattern: git refuses a regular expression that compiles much larger.
 PATTERN_ROOM = 16000
 # A word to git's own -w: ASCII letters, digits and the underscore.
 WORD = "0-9A-Za-z_"
+
+
+def escaped(name):
+    return re.sub(r"([.^$*+?()\[{|\\])", r"\\\1", name)
+
+
+def room(name):
+    return len(escaped(name).encode("utf-8")) + 1
 
 
 def groups(names):
     """The names in order, in as few groups as one pattern each can hold."""
     group, size = [], 0
     for name in names:
-        if group and size + len(name) + 1 > PATTERN_ROOM:
+        if group and size + room(name) > PATTERN_ROOM:
             yield group
             group, size = [], 0
         group.append(name)
-        size += len(name) + 1
+        size += room(name)
     if group:
         yield group
 
@@ -68,7 +76,7 @@ def word_lines(repo, head, names):
     perl = subprocess.run(["git", "-C", repo, "grep", "-q", "-P", "-e", "x", head, "--"],
                           capture_output=True).returncode in (0, 1)
     for group in groups(names):
-        joined = "|".join(re.sub(r"([.^$*+?()\[{|\\])", r"\\\1", n) for n in group)
+        joined = "|".join(map(escaped, group))
         pattern = ("(?<![%s])(?:%s)(?![%s])" if perl else "(^|[^%s])(%s)($|[^%s])") % (WORD, joined, WORD)
         # Read from standard input: one argument may not be as long as a thousand names.
         command = base + ["-P" if perl else "-E", "-f", "-", head, "--"]

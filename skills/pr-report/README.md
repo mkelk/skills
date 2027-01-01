@@ -65,7 +65,7 @@ notice is beside them). Keep the guide true to this README when either changes.
   Places past it fold under “If you have more time”; places holding lines a fixed rule requires stay above it. A place
   needed only for a large new file or a flagged checklist item stays above it while all the non-cleared changed web and
   server lines above the line, counted together, number at most 3,000 (for a large new file, also at most 60% of all
-  such lines). Questions in
+  non-cleared changed web and server lines in the change). Questions in
   the fold still need answers for the verdict, and an answer to fix something still stops approval. The check records
   the line in `judgement.json`.
 - Each place lists whole-word uses of its changed names outside changed lines. Names under four characters or with more

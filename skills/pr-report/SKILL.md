@@ -76,7 +76,7 @@ with it through `--config`, as the script prints.
    each batch records its model), then another fresh reader tries to disprove each finding. The file-opening records
    expose files a batch reader did not open. Only the assigned reader runs batch reads and writes its findings; the coordinator never
    substitutes reads or findings and sends every refused batch to retry. Keep this review separate from the readings below and from the verdict.
-3. When `facts.py` has finished and the bug search is chosen, start the second reader before you form your own list, so that the two are
+3. When `facts.py` has finished and the choice is made, yes or no, start the second reader before you form your own list, so that the two are
    independent: a fresh agent that gets only the text under "The second reader" in `references/reading.md`, the work
    folder, the repository path and the path of `<skill>/scripts/readers.py`. It writes `second.json` and seals it with
    `readers.py seal`, which puts the list out of sight. Do not read it, sealed or not, until step 5.
@@ -110,8 +110,8 @@ with it through `--config`, as the script prints.
 The readings and the judgement never use the bug search, so keep them and do not run `facts.py` again. In the same
 work folder, before any reader starts, fetch as step 1 says and run `python3 <skill>/scripts/check.py plan <work folder>`.
 If it says the change has moved, the readings are old: start no reader and make a new report instead. Otherwise run
-`bug_review.py choose <work folder> yes`, then step 2 with its disproof check and
-`python3 <skill>/scripts/page.py <work folder>`, then steps 8 and 9. Add the new stages to `stage-tokens.json`.
+`bug_review.py choose <work folder> yes`, then step 2 with its disproof check (it says what to keep from an earlier
+search) and `python3 <skill>/scripts/page.py <work folder>`, then steps 8 and 9. Add the new stages to `stage-tokens.json`.
 
 ## What the setup and the fixed rules decide
 

@@ -1,9 +1,9 @@
 """The bug search is a choice made at the start of a report.
 
-Stated intent (captain, 1.9.0): "could we have the skill in a with and without bughunt toggle at start?", and the
-approved plan: not given, ask once with both rough prices; store it with the report; let a finished report add the
-search on the same readings; a page without it says it was left out by choice, and "not completed" stays for a wanted
-search that did not finish.
+Stated intent (1.9.0): each report on a version of a change is made with or without the search, as the person chooses.
+Not given, they are asked once with both rough prices; the choice is stored with the report; a finished report can add
+the search on the same readings; a page without it says it was left out by choice, and "not completed" stays for a
+wanted search that did not finish.
 """
 import json, os, shutil, subprocess, sys, tempfile, unittest
 
@@ -65,6 +65,13 @@ class BugChoice(unittest.TestCase):
         self.assertIn("left out by choice", again)
         self.assertNotIn("not chosen yet", again)
 
+    def test_a_change_that_moved_is_asked_about_again(self):
+        self.facts("--bug-search", "yes")
+        self.repo.commit("more", {"Ovens.md": "Two ovens.\n"})
+        self.assertIn("not chosen yet", self.facts())
+        refused = self.run_script("bug_review.py", "batches", self.work, check=False)
+        self.assertIn("no yes to the bug search", refused.stderr)
+
     def test_a_report_made_without_the_search_says_it_was_left_out(self):
         self.facts("--bug-search", "no")
         refused = self.run_script("bug_review.py", "batches", self.work, check=False)
@@ -87,6 +94,8 @@ class BugChoice(unittest.TestCase):
         self.write("bug-review.json", {"findings": [{"id": "B1-1-F01", "path": "Bakery.Orders/CheckoutDesk.cs",
                    "start": 5, "end": 5, "function": "Place", "what_goes_wrong": "A full oven takes the order.",
                    "seriousness": 2}]})
+        with open(os.path.join(self.work, "bug-reads.json"), "w", encoding="utf-8") as f:
+            f.write("cut off")
         self.run_script("bug_review.py", "choose", self.work, "no")
         self.readings()
         html = self.page()
@@ -99,6 +108,17 @@ class BugChoice(unittest.TestCase):
         html = self.page()
         self.assertIn("The separate bug review was not completed.", html)
         self.assertNotIn("left out of this report by choice", html)
+
+    def test_a_search_added_back_resumes_the_batches_the_report_has(self):
+        self.facts("--bug-search", "yes")
+        self.run_script("bug_review.py", "batches", self.work)
+        with open(os.path.join(self.work, "bug-batches.json"), "rb") as f:
+            planned = f.read()
+        self.run_script("bug_review.py", "choose", self.work, "no")
+        self.run_script("bug_review.py", "choose", self.work, "yes")
+        self.assertIn("Planned 1 batches.", self.run_script("bug_review.py", "batches", self.work).stdout)
+        with open(os.path.join(self.work, "bug-batches.json"), "rb") as f:
+            self.assertEqual(f.read(), planned)
 
     def test_a_finished_report_adds_the_search_on_the_same_readings(self):
         self.facts("--bug-search", "no")
