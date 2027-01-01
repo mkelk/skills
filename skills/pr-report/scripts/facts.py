@@ -8,7 +8,7 @@ import argparse, collections, datetime as dt, difflib, json, os, re, subprocess,
 import xml.etree.ElementTree as ET
 from common import DIFF, VERSION, git, blob, bucket, placed, ranges, expand, rev, split_lines, listed
 from scan import CODE
-import dotnet, gitlab, hosts, keys, languages, setupfile
+import bug_review, dotnet, gitlab, hosts, keys, languages, setupfile
 import names as name_search
 
 LOGIC = ("backend", "frontend", "migration", "build", "instructions", "other")
@@ -721,16 +721,16 @@ def stale_docs(repo, rules, head, gone):
     """[{"name", "was_in", "docs": [{"path", "line"}]}]: names a changed code file lost, that no code file has after
     the change, and that a docs file still uses. A rename shows as its old name."""
     out = []
-    for name in sorted(gone)[:STALE_NAMES]:
-        # git grep exits 1 for no match, which is an answer here, not a failure.
-        found = subprocess.run(["git", "-C", repo, "grep", "-n", "-I", "-w", "-F", "-e", name, head, "--"],
-                               capture_output=True).stdout.decode("utf-8", "replace").splitlines()
-        where = {}
-        for row in found:
-            _, _, rest = row.partition(":")
-            path, _, rest = rest.partition(":")
-            line, _, _ = rest.partition(":")
-            where.setdefault(path, int(line))
+    names = sorted(gone)[:STALE_NAMES]
+    found = {name: {} for name in names}
+    if names:
+        words = {name: re.compile(r"(?<![0-9A-Za-z_])%s(?![0-9A-Za-z_])" % re.escape(name)) for name in names}
+        for path, line, text in name_search.word_lines(repo, head, names):
+            for name in names:
+                if name in text and words[name].search(text):
+                    found[name].setdefault(path, line)
+    for name in names:
+        where = found[name]
         if where and all(bucket(rules, p) == "docs" for p in where):
             out.append({"name": name, "was_in": gone[name],
                         "docs": [{"path": p, "line": n} for p, n in sorted(where.items())][:5]})
@@ -1234,7 +1234,7 @@ def set_aside(out, facts):
     kept = ["first.json", "second.json", "judgement.json", "third.json", "third-input.json", "readings.json",
             "first.sealed.json", "second.sealed.json", "bug-review.json", "bug-reads.json", "bug-batches.json",
             "bug-read-parts.json", "bug-disproof.json", "bug-disproof-input.json", "bug-disproof-first.json", "bug-disproof-retry.json",
-            "bug-batch-models.json", "check-plan.json", "stage-tokens.json"]
+            "bug-batch-models.json", "check-plan.json", "stage-tokens.json", bug_review.CHOICE]
     kept.extend(name for name in os.listdir(out)
                 if re.fullmatch(r"bug-batch-\d+(?:-reads|-retry|-retry-files)?\.json", name))
     for name in kept:
@@ -1267,6 +1267,8 @@ def main():
     p.add_argument("--no-gitlab", action="store_true", help="read no GitLab text at all, even when a key is set: "
                    "for a test of the skill itself, which must not see what reviewers said")
     p.add_argument("--sorting", action="store_true", help="also print how each changed file is sorted")
+    p.add_argument("--bug-search", choices=("yes", "no"), help="whether the person wants the separate bug search; "
+                   "without it, and with no choice recorded, the prices to ask about are printed")
     a = p.parse_args()
     if bool(a.base) != bool(a.head) or not (a.target or a.base):
         p.error("give a number, branch or commit, or both --base and --head")
@@ -1318,13 +1320,17 @@ def main():
         print("\n".join(refs_read(a.repo, hosts.host(rules), facts["change"], a.target)))
     if a.sorting:
         print(sorting(facts))
-    print("%d changed lines in %d files. Start the second reader, read %s, write your own first.json and hand it in "
-          "with readers.py open." % (facts["totals"]["lines"], facts["totals"]["files"], os.path.join(out, "candidates.md")))
+    chosen = a.bug_search is not None or bug_review.choice(out) is not None
+    print("%d changed lines in %d files. %s the second reader, read %s, write your own first.json and hand it in "
+          "with readers.py open." % (facts["totals"]["lines"], facts["totals"]["files"], "Start" if chosen else
+                                    "Start no reader until the bug search is chosen, as asked below. Then start",
+                                    os.path.join(out, "candidates.md")))
     g = facts["gitlab"]
     print("GitLab text: %s." % ("none, because %s" % g["why"] if g["source"] == "none" else
           "%s, %d comments, %d issues%s" % ("read from GitLab" if g["source"] == "gitlab" else "from the saved file",
                                            len(g["notes"]), len(g["issues"]),
                                            "; gaps: " + "; ".join(g["gaps"]) if g["gaps"] else "")))
+    bug_review.choose(out, a.bug_search)
 
 
 if __name__ == "__main__":

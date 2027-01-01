@@ -11,6 +11,7 @@ LOOSE_MARGIN = 20  # lines read around changed lines that no named function hold
 CONTEXT_LINES = 150  # longest caller or callee window
 CONTEXT_WINDOWS = 12  # most caller and callee windows for one file of one batch
 PART_LINES = 300
+CHOICE = "bug-search.json"
 
 
 def merge(spans):
@@ -265,10 +266,60 @@ def read_file(work, path, before=False, batch=None, part=1):
         record_read(work, path, facts["change"]["base" if f["status"] == "D" else "head"], batch)
 
 
+def choice(work):
+    """True or False as the person chose the bug search for this report, None before anyone chose."""
+    try:
+        value = load(work, CHOICE)
+    except FileNotFoundError:
+        return None
+    if not isinstance(value, dict) or not isinstance(value.get("wanted"), bool):
+        raise ValueError("%s must say whether the bug search is wanted; run choose <work folder> yes or no." % CHOICE)
+    return value["wanted"]
+
+
+def prices(count):
+    """Rough USD (without, with) the bug search for a change of `count` batches, at list prices on trial runs. The
+    readings cost about the same for any larger change; each further batch adds less once a change has many."""
+    without = min(0.8 + 0.4 * count, 3.2)
+    return without, without + 1.6 * min(count, 10) + 1.0 * max(0, count - 10)
+
+
+def choose(work, value=None):
+    """Record the choice when a value is given, then say what stands. With none chosen, say what each would cost."""
+    if value is not None:
+        save(work, CHOICE, {"wanted": value == "yes"})
+    wanted = choice(work)
+    if wanted is None:
+        count = len(plan_batches(load(work, "facts.json"))[0])
+        without, searched = prices(count)
+        print("Bug search: not chosen yet. Rough prices for this change: about USD %.1f without the bug search, about "
+              "USD %.1f with it (%d batch%s of a separate search for likely bugs). Ask the person once which they "
+              "want, giving both prices, and record the answer with bug_review.py choose <work folder> yes|no before "
+              "any reader starts. A run that cannot ask must be told --bug-search yes or no: stop here and say so."
+              % (without, searched, count, "" if count == 1 else "es"))
+    else:
+        print("Bug search: %s for this report." % ("on" if wanted else "left out by choice"))
+
+
 def batches(work):
-    if os.path.exists(os.path.join(work, "bug-batches.json")):
-        raise ValueError("The batch list already exists; start a new review in a new work folder.")
+    if choice(work) is not True:
+        raise ValueError("This report has no yes to the bug search. Ask the person if nobody has; if they want it, "
+                         "run choose <work folder> yes first.")
     facts = load(work, "facts.json")
+    if os.path.exists(os.path.join(work, "bug-batches.json")):
+        # Planned again it would disown the reads and findings already recorded against it.
+        listing = load(work, "bug-batches.json")
+        if (listing["base"], listing["head"]) != (facts["change"]["base"], facts["change"]["head"]):
+            raise ValueError("The batch list belongs to a different change.")
+        return listing["batches"]
+    out, riskiest = plan_batches(facts)
+    save(work, "bug-batches.json", {"base": facts["change"]["base"], "head": facts["change"]["head"],
+                                    "riskiest": riskiest, "batches": out})
+    return out
+
+
+def plan_batches(facts):
+    """(the batches, the riskiest one's id) for the change, written nowhere."""
     files = [f for f in facts["files"] if f["bucket"] in ("backend", "frontend") and not cleared_entirely(f)]
     by_path = {f["path"]: f for f in facts["files"]}
     files.sort(key=lambda f: (-bool(f.get("areas")), -(f["added_n"] + f["removed_n"]), f["path"]))
@@ -318,9 +369,7 @@ def batches(work):
         batch["id"] = number
         batch["risk_lines"] = sum(item["changed_lines"] for item in batch["files"] if by_path[item["path"]].get("areas"))
     riskiest = max(out, key=lambda b: (b["risk_lines"], -b["id"]))["id"] if out else None
-    save(work, "bug-batches.json", {"base": facts["change"]["base"], "head": facts["change"]["head"],
-                                    "riskiest": riskiest, "batches": out})
-    return out
+    return out, riskiest
 
 
 def get_batch(work, batch):
@@ -613,6 +662,8 @@ def main():
             read_file(args[1], args[2], before=args[0] == "read-before",
                       batch=int(args[3]) if len(args) >= 4 and args[3] != "-" else None,
                       part=int(args[4]) if len(args) == 5 else 1)
+        elif len(args) in (2, 3) and args[0] == "choose" and args[2:] in ([], ["yes"], ["no"]):
+            choose(args[1], args[2] if len(args) == 3 else None)
         elif len(args) == 2 and args[0] == "batches":
             planned = batches(args[1])
             print("Planned %d batches." % len(planned))
@@ -633,7 +684,7 @@ def main():
         elif len(args) == 2 and args[0] == "disproof-retry":
             disproof_retry(args[1])
         else:
-            raise ValueError("Use batches, read, read-before, missed, retry, done, model, finish, prepare, "
+            raise ValueError("Use choose, batches, read, read-before, missed, retry, done, model, finish, prepare, "
                              "disproof-check or disproof-retry with a work folder.")
     except (OSError, ValueError, KeyError, TypeError) as e:
         raise SystemExit("Bug review: %s" % e)

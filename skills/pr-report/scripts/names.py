@@ -7,8 +7,11 @@ from scan import CODE
 import languages
 
 
-def grep_lines(command, head):
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+def grep_lines(command, head, patterns):
+    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    # git reads every pattern before it searches, so writing first cannot block on a full output pipe.
+    process.stdin.write((patterns + "\n").encode("utf-8"))
+    process.stdin.close()
     buffer = b""
     try:
         while True:
@@ -38,6 +41,48 @@ def grep_lines(command, head):
             process.wait()
 
 
+# Bytes of escaped names in one pattern: git refuses a regular expression that compiles much larger.
+PATTERN_ROOM = 16000
+# A word to git's own -w: ASCII letters, digits and the underscore.
+WORD = "0-9A-Za-z_"
+
+
+def escaped(name):
+    return re.sub(r"([.^$*+?()\[{|\\])", r"\\\1", name)
+
+
+def room(name):
+    return len(escaped(name).encode("utf-8")) + 1
+
+
+def groups(names):
+    """The names in order, in as few groups as one pattern each can hold."""
+    group, size = [], 0
+    for name in names:
+        if group and size + room(name) > PATTERN_ROOM:
+            yield group
+            group, size = [], 0
+        group.append(name)
+        size += room(name)
+    if group:
+        yield group
+
+
+def word_lines(repo, head, names):
+    """(path, line number, line) for every line at head that holds one of the names as a whole word. One joined
+    pattern, because git grep with many fixed strings and -w took minutes on a large change."""
+    base = ["git", "-C", repo, "grep", "--no-color", "-I", "-n", "-z"]
+    # git exits 128 where it was built without Perl patterns.
+    perl = subprocess.run(["git", "-C", repo, "grep", "-q", "-P", "-e", "x", head, "--"],
+                          capture_output=True).returncode in (0, 1)
+    for group in groups(names):
+        joined = "|".join(map(escaped, group))
+        pattern = ("(?<![%s])(?:%s)(?![%s])" if perl else "(^|[^%s])(%s)($|[^%s])") % (WORD, joined, WORD)
+        # Read from standard input: one argument may not be as long as a thousand names.
+        command = base + ["-P" if perl else "-E", "-f", "-", head, "--"]
+        yield from grep_lines(command, head, pattern)
+
+
 def search(repo, head, rules, files, names):
     wanted = sorted(set(names))
     found = {name: {"count": 0, "uses": []} for name in wanted}
@@ -45,14 +90,9 @@ def search(repo, head, rules, files, names):
         return found
     changed = {f["path"]: expand(f["added"]) for f in files}
     lang = languages.Languages(rules["add_ons"])
-    for start in range(0, len(wanted), 100):
-        chunk = wanted[start:start + 100]
-        cmd = ["git", "-C", repo, "grep", "--no-color", "-I", "-n", "-z", "-F", "-w"]
-        for name in chunk:
-            cmd.extend(("-e", name))
-        cmd.extend((head, "--"))
+    for chunk in groups(wanted):
         pattern = re.compile(r"\b(?:" + "|".join(re.escape(n) for n in chunk) + r")\b")
-        for path, number, line in grep_lines(cmd, head):
+        for path, number, line in word_lines(repo, head, chunk):
             if bucket(rules, path) not in ("backend", "frontend") or not re.search(CODE, path):
                 continue
             if number in changed.get(path, set()):

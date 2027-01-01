@@ -49,6 +49,28 @@ class Third(unittest.TestCase):
         page.remember(model, self.repo.path)
         self.assertIn("tried to prove this wrong and could not", page.render(model))
 
+    def test_a_long_reason_is_shortened_and_marked_instead_of_costing_the_page(self):
+        """Stated intent (1.9.0): the third reader is told 400 characters, and a longer reason is
+        shortened and marked."""
+        j = judgement()
+        model = self.build(j, verdict(j, "confirmed", " ".join([WHY] * 12)))
+        reason = model["places"][0]["third"]["reason"]
+        self.assertLessEqual(len(reason), 400)
+        self.assertTrue(reason.startswith(WHY))
+        self.assertTrue(reason.endswith(" … (shortened)"), reason)
+        # Cut between words, so the last one is whole.
+        self.assertIn(reason[:-len(" … (shortened)")].split()[-1], WHY.split())
+        page.remember(model, self.repo.path)
+        self.assertIn("(shortened)", page.render(model))
+
+    def test_a_reason_padded_past_400_characters_still_makes_the_page(self):
+        """Stated intent (1.9.0): a long or padded third reader reason never leaves a report without its page."""
+        reason = (WHY + " ") * 12
+        reason = reason[:399] + "."
+        j = judgement()
+        model = self.build(j, verdict(j, "confirmed", " " + reason + "  \n"))
+        self.assertEqual(model["places"][0]["third"]["reason"], reason)
+
     def test_the_page_says_when_no_third_reader_looked(self):
         j = judgement()
         for third, said in ((None, True), (verdict(j, "confirmed", "Nothing disproves it."), False)):

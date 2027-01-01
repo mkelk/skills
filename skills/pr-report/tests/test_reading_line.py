@@ -13,12 +13,17 @@ import check
 import page
 
 
-def reading_case(test, source_name="gitlab.py"):
+def script(name):
+    with open(os.path.join(os.path.dirname(__file__), "..", "scripts", name), encoding="utf-8") as f:
+        return f.read()
+
+
+def reading_case(test, source_name="gitlab.py", beside=()):
+    """A change with one new file and the place that covers it; `beside` adds new files no place covers."""
     path = "server/" + source_name
-    source_path = os.path.join(os.path.dirname(__file__), "..", "scripts", source_name)
-    with open(source_path, encoding="utf-8") as f:
-        source = f.read()
-    repo = change(test, {SERVICE: OLD}, {SERVICE: NEW, path: source})
+    source = script(source_name)
+    repo = change(test, {SERVICE: OLD}, dict({"server/" + name: script(name) for name in beside},
+                                             **{SERVICE: NEW, path: source}))
     first = copy.deepcopy(judgement()["places"][0])
     first.update(title="The helper changes", ranges=[{"path": path, "start": 1, "end": len(source.splitlines())}],
                  proof=[{"path": path, "line": 1}])
@@ -28,6 +33,33 @@ def reading_case(test, source_name="gitlab.py"):
     given["places"] = [first, second]
     given["skim_reasons"]["Desk"] = "The helper's remaining lines can be skimmed."
     return repo, given
+
+
+def code(lines, word="slot"):
+    return "".join("%s_%d = %d\n" % (word, i, i) for i in range(lines))
+
+
+def ceiling_case(test, sizes, new, flagged):
+    """Which places stay above the line: one for each file of `sizes`, in that order, then the checkout's removed
+    condition, which a fixed rule requires. Each size is the file's changed code lines."""
+    beside = {"server/beside%d.py" % i: code(199) for i in range(12)}
+    before = {} if new else {path: "start = 0\n" for path in sizes}
+    repo = change(test, dict(before, **{SERVICE: OLD}),
+                  dict({path: before.get(path, "") + code(n) for path, n in sizes.items()}, **beside,
+                       **{SERVICE: NEW}))
+    given = judgement()
+    base = given["places"][0]
+    base.update(kind="decide", checklist=["tests-off"] if flagged else [])
+    given["checklist"]["tests-off"]["flag"] = flagged
+    first = 1 if new else 2
+    given["places"] = [dict(copy.deepcopy(base), title=path, proof=[{"path": path, "line": first}],
+                            ranges=[{"path": path, "start": first, "end": first + n - 1}])
+                       for path, n in sizes.items()]
+    given["places"].append(dict(copy.deepcopy(judgement()["places"][0]), title="The checkout loses a condition",
+                                kind="decide"))
+    given["skim_reasons"]["Desk"] = "The other new lines only set numbers."
+    line = check.build(measured(repo), given, repo.path, shop())["reading_line"]
+    return [p["above"] for p in line["places"]]
 
 
 class ReadingLine(unittest.TestCase):
@@ -97,11 +129,28 @@ class ReadingLine(unittest.TestCase):
         self.assertEqual(states(after), states(before))
         self.assertEqual(after["counts"], before["counts"])
 
-    def test_a_large_new_file_keeps_its_required_place_above(self):
-        repo, given = reading_case(self, "dotnet.py")
-        model = check.build(measured(repo), given, repo.path, shop())
-        place = next(p for p in model["places"] if p["title"] == "The helper changes")
-        self.assertFalse(place["below_line"])
+    def test_a_large_new_file_keeps_its_required_place_above_up_to_60_percent_of_the_code(self):
+        """Stated intent (1.9.0): such a place stays while the must-read lines are at most 60% of the
+        report's code. dotnet.py (205 lines) is about half of the code beside gitlab.py and keys.py, and nearly all of
+        it alone."""
+        for beside, folded in ((("gitlab.py", "keys.py"), False), ((), True)):
+            with self.subTest(beside=beside):
+                repo, given = reading_case(self, "dotnet.py", beside)
+                model = check.build(measured(repo), given, repo.path, shop())
+                place = next(p for p in model["places"] if p["title"] == "The helper changes")
+                self.assertEqual(place["below_line"], folded)
+
+    def test_flagged_places_stop_when_the_lines_above_pass_3000_and_fixed_rule_places_stay(self):
+        """Stated intent (1.9.0): a flagged place stays while the must-read lines are at most 3,000; a
+        place with lines a fixed rule requires always stays. No file here is new."""
+        sizes = {"server/a.py": 1500, "server/b.py": 1500, "server/c.py": 1}
+        self.assertEqual(ceiling_case(self, sizes, new=False, flagged=True), [True, True, False, True])
+
+    def test_large_new_file_places_stop_when_the_lines_above_pass_3000(self):
+        """Stated intent (1.9.0): the same ceiling for a place only a large new file requires. The files
+        beside them keep the code large enough that 60% of it is more than 3,000 lines."""
+        sizes = {"server/a.py": 1500, "server/b.py": 1500, "server/c.py": 200}
+        self.assertEqual(ceiling_case(self, sizes, new=True, flagged=False), [True, True, False, True])
 
     def test_flagged_checklist_place_is_not_folded(self):
         repo, given = reading_case(self)
@@ -112,7 +161,7 @@ class ReadingLine(unittest.TestCase):
         self.assertFalse(place["below_line"])
 
     def test_check_plans_required_lines_and_records_the_reading_line(self):
-        repo, given = reading_case(self, "dotnet.py")
+        repo, given = reading_case(self, "dotnet.py", ("gitlab.py", "keys.py"))
         work = tempfile.mkdtemp(prefix="report-check-plan-")
         self.addCleanup(shutil.rmtree, work)
         scripts = os.path.join(os.path.dirname(__file__), "..", "scripts")

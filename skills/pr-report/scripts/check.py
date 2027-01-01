@@ -30,6 +30,12 @@ SEALED = {"first": "first.sealed.json", "second": "second.sealed.json"}
 # The most rows of code a part shows of one group of lines. The page says when it leaves lines out.
 CODE_ROOM = 200
 NEW_FILE_LINES = 200
+# Above the reading line, a place that only a large new file or a flagged checklist item requires stays while the
+# lines there number at most this many, and for a large new file at most this percentage of the change's code.
+REQUIRED_CEILING = 3000
+LARGE_FILE_PERCENT = 60
+THIRD_REASON = 400
+SHORTENED = " … (shortened)"
 
 
 class Refused(Exception):
@@ -279,6 +285,18 @@ def range_words(r):
 VERDICTS = ("confirmed", "not_confirmed", "wrong")
 
 
+def shortened(reason, limit):
+    """A reason over the limit, cut at a word and marked: a wordy reader must not cost the person the page."""
+    if not isinstance(reason, str):
+        return reason
+    reason = reason.strip()
+    if len(reason) <= limit:
+        return reason
+    cut = reason[:limit - len(SHORTENED) + 1]
+    words = cut.rsplit(None, 1)
+    return (words[0] if len(words) > 1 else cut[:-1]) + SHORTENED
+
+
 def third_stamp(place):
     """Ties the third reader's verdict to the words and lines it was given, so a place changed afterwards is read again."""
     given = {k: place.get(k) for k in ("title", "answer", "proof", "ranges")}
@@ -311,7 +329,8 @@ def third_verdicts(third, places):
             raise Refused("a third reader verdict is confirmed, not_confirmed or wrong")
         if c["stamp"] != third_stamp(faults[n]):
             raise Refused("place %d changed after the third reader looked at it; run the third reader again" % n)
-        got[n] = (c["verdict"], text(c["reason"], "the third reader's reason for place %d" % n, 400))
+        got[n] = (c["verdict"], text(shortened(c["reason"], THIRD_REASON),
+                                       "the third reader's reason for place %d" % n, THIRD_REASON))
     missing = sorted(set(faults) - set(got))
     if missing:
         raise Refused("the third reader gave no verdict on fault place %s" % ", ".join(map(str, missing)))
@@ -584,7 +603,10 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
     for p in out_places:
         lines = p["mine"] & place_eligible
         required_large = {path for path, _, _ in p["mine"]} & large_uncovered
-        required = bool(p["mine"] & floor or required_large or set(p["checklist"]) & flagged)
+        held = len(spent | lines)
+        required = bool(p["mine"] & floor) or held <= REQUIRED_CEILING and bool(
+            set(p["checklist"]) & flagged
+            or required_large and held <= max(40, len(place_eligible) * LARGE_FILE_PERCENT // 100))
         large_uncovered -= required_large
         fits = len(spent | lines) <= limit
         p["below_line"] = not required and (crossed or not fits)
@@ -602,7 +624,8 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
         del p["mine"]
     for line in close - above:
         group[line] = "skim"
-    reading_line = {"share": 0.24, "minimum": 40, "eligible": len(place_eligible), "limit": limit,
+    reading_line = {"share": 0.24, "minimum": 40, "ceiling": REQUIRED_CEILING, "eligible": len(place_eligible),
+                    "limit": limit,
                     "above_lines": len(spent), "places": ranked}
 
     proof = None
@@ -913,7 +936,7 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
                    "verdict": verdict["verdict"], "reason": verdict["reason"]}
             (disproved if verdict["verdict"] == "wrong" else findings).append(row)
     return {
-        "bug_review_ran": bug is not None, "bug_findings": findings, "bug_disproved": disproved, "bug_unread": unread_bug,
+        "bug_wanted": True, "bug_review_ran": bug is not None, "bug_findings": findings, "bug_disproved": disproved, "bug_unread": unread_bug,
         "bug_batched": bug_scope is not None, "bug_scope_files": bool(bug_scope), "bug_disproof_missing": disproof_gap,
         "change": change, "totals": {"lines": total, "files": len(files)}, "counts": counts, "whole": whole,
         "untested": facts["radar"]["proof"]["level"] == "high",
@@ -968,7 +991,12 @@ def checked(work):
     try:
         # Kept from when facts.py ran: the key is not needed, and not wanted, to make the page.
         facts["gitlab"] = stored.get("gitlab")
-        bug = read("bug-review.json") if os.path.exists(os.path.join(work, "bug-review.json")) else None
+        # After a "no", whatever an earlier search left in the folder is neither shown nor required to be whole.
+        try:
+            wanted = bug_review.choice(work) is not False
+        except (OSError, ValueError) as e:
+            raise Refused(str(e))
+        bug = read("bug-review.json") if wanted and os.path.exists(os.path.join(work, "bug-review.json")) else None
         # The validator that disproof-check uses judges the file here, so malformed JSON cannot stop the page after the
         # one retry; build validates the parsed result again to get the checks by id.
         disproof, disproof_gap = None, None
@@ -978,9 +1006,9 @@ def checked(work):
                 raise Refused("the independent bug disproof pass is refused: %s; run bug_review.py disproof-check, "
                               "then disproof-retry once" % problem)
             disproof_gap = problem
-        bug_reads = read("bug-reads.json") if os.path.exists(os.path.join(work, "bug-reads.json")) else None
+        bug_reads = read("bug-reads.json") if wanted and os.path.exists(os.path.join(work, "bug-reads.json")) else None
         bug_scope = None
-        if os.path.exists(os.path.join(work, "bug-batches.json")):
+        if wanted and os.path.exists(os.path.join(work, "bug-batches.json")):
             bug_reads = dict(bug_reads or {})
             listing = read("bug-batches.json")
             bug_scope = {f["path"] for batch in listing["batches"] for f in batch["files"]}
@@ -1002,6 +1030,7 @@ def checked(work):
             if os.path.exists(path):
                 os.unlink(path)
     model["second_sealed"] = sealed
+    model["bug_wanted"] = wanted
     return model
 
 
