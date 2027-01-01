@@ -55,7 +55,7 @@ THIRD = {"confirmed": "A third reader tried to prove this wrong and could not",
          "harmless": "A third reader found no harm, or found it meant",
          "not_confirmed": "A third reader could not confirm this either way",
          "wrong": "A third reader thinks this is not a fault"}
-THIRD_TIPS = {"confirmed": "A fresh Claude reader, given only the finding and the code, followed at least one stated harm to where it reaches a person, stored data or another system.",
+THIRD_TIPS = {"confirmed": "A fresh Claude reader, given only the finding and the code, tried to prove it wrong and could not.",
               "harmless": "A fresh Claude reader says the code does this, but no stated harm can happen or the change means to do it. The point stays, and only you can decide it.",
               "not_confirmed": "A fresh Claude reader, given only the finding and the code, could neither confirm it nor prove it wrong.",
               "wrong": "A fresh Claude reader says the code does not do what the finding says. The point stays, and only you can decide it."}

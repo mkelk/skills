@@ -33,9 +33,12 @@ class Third(unittest.TestCase):
         """Wrong and harmless are treated alike, and the page says which the third reader found."""
         j = judgement()
         # Listed first, so only its kind ranks the fault above it: a cleared fault that lost its rank would fall below.
-        j["places"].insert(0, dict(copy.deepcopy(j["places"][0]), title="Only a person can say", kind="decide"))
+        # It holds one of the removed lines only, so the others are close because of the fault alone.
+        j["places"].insert(0, dict(copy.deepcopy(j["places"][0]), title="Only a person can say", kind="decide",
+                                   ranges=[{"path": SERVICE, "side": "old", "start": 5, "end": 5}]))
         plain = self.build(j, verdict(j, "confirmed", number=2))
         self.assertEqual([x["title"] for x in plain["places"]], [j["places"][1]["title"], "Only a person can say"])
+        self.assertGreater(plain["places"][0]["lines"], 0)
         for said, chip in (("wrong", "A third reader thinks this is not a fault"),
                            ("harmless", "A third reader found no harm, or found it meant")):
             with self.subTest(said):
@@ -48,6 +51,7 @@ class Third(unittest.TestCase):
                 self.assertEqual(cleared["reading_line"], plain["reading_line"])
                 self.assertEqual(cleared["counts"], plain["counts"])
                 self.assertEqual((p["lines"], p["covered"]), (plain["places"][0]["lines"], plain["places"][0]["covered"]))
+                self.assertFalse(p["below_line"])
                 # The page still counts it among the likely faults a third reader looked at.
                 self.assertEqual(cleared["faults"], 1)
                 page.remember(cleared, self.repo.path)

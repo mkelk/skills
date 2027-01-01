@@ -112,7 +112,8 @@ it fold under "If you have more time". Questions in that fold still count in the
 
 - `settled`: reading the code answers it. No test is run, so a test is never what settles it. Give the answer and its
   `proof`. No question. The person may doubt it.
-- `fault`: you found a probable fault. Give the finding, its proof and a question about whether it must be fixed.
+- `fault`: a probable fault. Give the finding, proof and a question on the fix. Put every harm you claim in
+  `answer`: the third reader never sees `text`.
 - `decide`: only a person can say: a business choice, a number you cannot see, a system you cannot open.
 
 A check you could not run, a test you did not read or a service you did not ask is never `settled`: make it `decide`.
