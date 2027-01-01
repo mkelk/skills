@@ -40,7 +40,8 @@ and the repository path.
 > reason it is not a fault: a check elsewhere, a caller that never passes the bad value, a test that pins the
 > behaviour, a change that is meant. Decide only whether the finding is true, never whether it matters or what should
 > be done. Do not open any other file in the work folder, except `facts.json`, and in `facts.json` do not read the
-> `gitlab` part. Write `third.json` in the work folder, one check for each finding:
+> `gitlab` part. Write `third.json` in the work folder, one check for each finding, each reason in at most 400
+> characters:
 >
 > ```json
 > {"checks": [{"place": 1, "stamp": "as in third-input.json", "verdict": "confirmed", "reason": "One or two plain sentences."}]}
@@ -94,7 +95,7 @@ for word, so the person's answer is still theirs.
 
 Order places by what would most likely stop an approval. The check ranks those both readers named first, then faults,
 decisions and settled places, preserving their order within each rank. It puts the reading line at 24% of the non-cleared
-changed web and server lines, at least 40 lines. Documentation, tests and other files do not raise it. A place holding rule-required lines stays above it. Other places past
+changed web and server lines, at least 40 lines. Documentation, tests and other files do not raise it. A place holding lines a fixed rule requires stays above it; one needed only for a large new file or a flagged item stays while the lines there are at most 3,000 (a large file also at most 60% of the code). Other places past
 it fold under "If you have more time". Questions in that fold still count in the fixed verdict. Each has a `kind`:
 
 - `settled`: reading the code answers it. No test is run, so a test is never what settles it. Give the answer and its

@@ -4,7 +4,7 @@
 usage: page.py <work folder> [--out report.html]
 """
 import argparse, base64, difflib, hashlib, html, itertools, json, math, os, re
-from check import checked, Refused
+from check import checked, Refused, LARGE_FILE_PERCENT
 from common import listed
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -701,8 +701,10 @@ def body(m):
 
     line = m["reading_line"]
     out.append('<p class="note">The reading line allows %s, a share of the %s non-cleared changed web and server lines. '
-               'Places with rule-required lines stay above it, even when they take the total past the line.</p>' %
-               (plural(line["limit"], "line"), n(line["eligible"])))
+               'Places with lines a fixed rule requires stay above it, even when they take the total past the line. A place '
+               'needed only for a large new file or a flagged checklist item stays above it while the lines there number '
+               'at most %s; for a large new file, also at most %d%% of the code.</p>' %
+               (plural(line["limit"], "line"), n(line["eligible"]), n(line["ceiling"]), LARGE_FILE_PERCENT))
     settled = [p for p in m["places"] if p["kind"] == "settled" and not p["below_line"]]
     extra_settled = [p for p in m["places"] if p["kind"] == "settled" and p["below_line"]]
     strip = "".join('<button type="button" data-go="%d" data-n="%d" aria-label="Point %d: %s"%s><b>%d</b><span>%s</span></button>'
@@ -728,7 +730,11 @@ def body(m):
                   % e("; ".join(m["gates"]))
                   if m["gates"] and m["small"]["ok"] else "") + "".join('<p class="warn">%s</p>' % e(w["text"]) for w in m["warnings"]))
     out.append('<div class="work"><section id="points">%s</section>' % "".join(point_html(numbers[x["id"]], x) for x in asked))
-    if not m["bug_review_ran"]:
+    left_out = not m["bug_review_ran"] and not m["bug_wanted"]
+    if left_out:
+        out.append('<section><h2>Likely bugs</h2><p>The separate bug search was left out of this report by choice, so '
+                   'it lists no likely bugs. The points the readers raised were still checked as usual.</p></section>')
+    elif not m["bug_review_ran"]:
         out.append('<section><h2>Likely bugs</h2><p class="warn">The separate bug review was not completed.</p></section>')
     elif m["bug_batched"] and not m["bug_scope_files"]:
         out.append('<section><h2>Likely bugs</h2>%s<p>No changed file needed the separate bug review.</p></section>' %
@@ -762,10 +768,10 @@ def body(m):
                             (e(finding["function"]), t(finding["what"]), a(finding["url"], label), e(finding["reason"])))
             out.append('<details><summary>Warnings the disproof reader found wrong (%d)</summary><ul class="settled">%s</ul></details>' %
                        (len(rows), "".join(rows)))
-    if m["bug_unread"]:
+    if m["bug_unread"] and not left_out:
         out.append('<section><h3>Files not opened for the bug review</h3><p>The file-reading record does not show these changed files. The bug review may be incomplete.</p><ul>%s</ul></section>' %
                    "".join('<li><code>%s</code></li>' % e(path) for path in m["bug_unread"]))
-    elif not (m["bug_batched"] and not m["bug_scope_files"]):
+    elif not (left_out or m["bug_batched"] and not m["bug_scope_files"]):
         scope = "every changed server and web page file in the bug review" if m["bug_batched"] else "every changed file"
         out.append('<p>The file-reading record includes %s. This record cannot prove the reader understood each file.</p>' % scope)
     out.append(gitlab_section(m["gitlab"], c["head"]))

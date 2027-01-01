@@ -4,13 +4,15 @@ One HTML report on a finished pull request, merge request or branch, so that a p
 can still trust that it got the attention it needed.
 
     /pr-report 128
-    /pr-report my-branch
+    /pr-report my-branch --bug-search no
     /pr-report setup
     /pr-report setup view
 
 The report sorts every changed line into three groups: read closely, skim, and can probably be approved unread. It
 asks a few questions with the answer already drafted and proven, and a fixed rule turns the answers into a verdict. Beside the verdict it shows about how many minutes the close reading takes (25 read-closely lines and 200 words of the points a minute); it is a time, not a risk score.
-A separate bug review gives bounded batches of changed server and web files to readers on the strongest model the host offers, each batch recording its model. A reader gets each changed function with a margin and its direct callers and callees, in parts of at most 300 lines, not whole files; a file whose changed lines the rules clear entirely gets no batch. Another reader tries to disprove its
+A separate bug search is your choice at the start: say with or without it, or pass `--bug-search yes|no`. Without a choice the report asks once and gives a rough price for each for your change; an unattended run must name it. A report made without it says so on the page, and you can add the search later on the same readings. The search is most of the price.
+
+With it, a separate bug review gives bounded batches of changed server and web files to readers on the strongest model the host offers, each batch recording its model. A reader gets each changed function with a margin and its direct callers and callees, in parts of at most 300 lines, not whole files; a file whose changed lines the rules clear entirely gets no batch. Another reader tries to disprove its
 findings, and a missing or invalid disproof file is refused and retried once; the report lists likely bugs, folds warnings it found wrong with their reasons, says when the disproof pass is still missing, and names files the reading
 records did not open. The report reads git history and writes nothing to the code host.
 
@@ -60,7 +62,9 @@ notice is beside them). Keep the guide true to this README when either changes.
 ## What to know
 
 - The report ranks places and draws a reading line at 24% of the non-cleared changed web and server lines, at least 40.
-  Places past it fold under “If you have more time”; places holding rule-required lines stay above it. Questions in
+  Places past it fold under “If you have more time”; places holding lines a fixed rule requires stay above it. A place
+  needed only for a large new file or a flagged checklist item stays above it while the lines there are at most 3,000
+  (a large new file also at most 60% of the code). Questions in
   the fold still need answers for the verdict, and an answer to fix something still stops approval. The check records
   the line in `judgement.json`.
 - Each place lists whole-word uses of its changed names outside changed lines. Names under four characters or with more
@@ -86,7 +90,8 @@ notice is beside them). Keep the guide true to this README when either changes.
   setup has one) is raised when a name the change removed or renamed, of a recognisable shape such as `snake_case` or
   `camelCase`, is still used by a docs file after the change.
 - When the report has a probable fault, a third reader gets only that finding and the code and tries to prove it
-  wrong (`scripts/third.py` prepares its input, it writes `third.json`). The page shows its verdict and reason beside
+  wrong (`scripts/third.py` prepares its input, it writes `third.json`; a reason over 400 characters is shortened and
+  marked). The page shows its verdict and reason beside
   the point. A fault it calls wrong stays a point, now one only a person decides; it never drops a point or lowers a
   line's reading. Without `third.json` the page says no third reader looked. How often it is right has not been
   measured.

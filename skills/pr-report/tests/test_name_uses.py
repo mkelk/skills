@@ -51,6 +51,15 @@ class ChangedNameUses(unittest.TestCase):
         self.assertIn("deliveryFee", {x["name"] for x in found["changed_names"]})
         self.assertEqual(found["name_uses"]["deliveryFee"]["uses"], [{"path": view, "line": 2, "function": [1, 3]}])
 
+    def test_the_joined_pattern_finds_only_whole_names_as_written(self):
+        """Stated intent (1.9.0 plan, goal 5): one escaped pattern, with the same results as a search for each name."""
+        text = "a.b\naxb\n--dry-run now\nx--dry-runs\nReserveExtra(1)\nReserve(2)\n$total + total\n"
+        repo = change(self, {"notes.txt": text}, {SERVICE: NEW})
+        head = measured(repo)["change"]["head"]
+        found = {n for path, n, _ in names.word_lines(repo.path, head, ["a.b", "--dry-run", "Reserve", "$total"])
+                 if path == "notes.txt"}
+        self.assertEqual(found, {1, 3, 6, 7})
+
     def test_short_and_frequently_used_names_get_counts_only(self):
         source = os.path.join(os.path.dirname(__file__), "test_report.py")
         with open(source, encoding="utf-8") as f:

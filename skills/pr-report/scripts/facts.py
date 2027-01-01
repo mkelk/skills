@@ -8,7 +8,7 @@ import argparse, collections, datetime as dt, difflib, json, os, re, subprocess,
 import xml.etree.ElementTree as ET
 from common import DIFF, VERSION, git, blob, bucket, placed, ranges, expand, rev, split_lines, listed
 from scan import CODE
-import dotnet, gitlab, hosts, keys, languages, setupfile
+import bug_review, dotnet, gitlab, hosts, keys, languages, setupfile
 import names as name_search
 
 LOGIC = ("backend", "frontend", "migration", "build", "instructions", "other")
@@ -721,16 +721,16 @@ def stale_docs(repo, rules, head, gone):
     """[{"name", "was_in", "docs": [{"path", "line"}]}]: names a changed code file lost, that no code file has after
     the change, and that a docs file still uses. A rename shows as its old name."""
     out = []
-    for name in sorted(gone)[:STALE_NAMES]:
-        # git grep exits 1 for no match, which is an answer here, not a failure.
-        found = subprocess.run(["git", "-C", repo, "grep", "-n", "-I", "-w", "-F", "-e", name, head, "--"],
-                               capture_output=True).stdout.decode("utf-8", "replace").splitlines()
-        where = {}
-        for row in found:
-            _, _, rest = row.partition(":")
-            path, _, rest = rest.partition(":")
-            line, _, _ = rest.partition(":")
-            where.setdefault(path, int(line))
+    names = sorted(gone)[:STALE_NAMES]
+    found = {name: {} for name in names}
+    if names:
+        words = {name: re.compile(r"(?<![0-9A-Za-z_])%s(?![0-9A-Za-z_])" % re.escape(name)) for name in names}
+        for path, line, text in name_search.word_lines(repo, head, names):
+            for name in names:
+                if name in text and words[name].search(text):
+                    found[name].setdefault(path, line)
+    for name in names:
+        where = found[name]
         if where and all(bucket(rules, p) == "docs" for p in where):
             out.append({"name": name, "was_in": gone[name],
                         "docs": [{"path": p, "line": n} for p, n in sorted(where.items())][:5]})
@@ -1267,6 +1267,8 @@ def main():
     p.add_argument("--no-gitlab", action="store_true", help="read no GitLab text at all, even when a key is set: "
                    "for a test of the skill itself, which must not see what reviewers said")
     p.add_argument("--sorting", action="store_true", help="also print how each changed file is sorted")
+    p.add_argument("--bug-search", choices=("yes", "no"), help="whether the person wants the separate bug search; "
+                   "without it, and with no choice recorded, the prices to ask about are printed")
     a = p.parse_args()
     if bool(a.base) != bool(a.head) or not (a.target or a.base):
         p.error("give a number, branch or commit, or both --base and --head")
@@ -1325,6 +1327,7 @@ def main():
           "%s, %d comments, %d issues%s" % ("read from GitLab" if g["source"] == "gitlab" else "from the saved file",
                                            len(g["notes"]), len(g["issues"]),
                                            "; gaps: " + "; ".join(g["gaps"]) if g["gaps"] else "")))
+    bug_review.choose(out, a.bug_search)
 
 
 if __name__ == "__main__":
