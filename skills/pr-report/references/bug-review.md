@@ -14,35 +14,40 @@ functions with a margin of 10 lines (`read`), and the direct callers and callees
 uses list of changed names (`context`, at most 12 windows of 150 lines). `bug-batches.json` also names the `riskiest` batch,
 the one with the most changed lines in sensitive areas.
 
-A report searched before keeps its list and its retries; `batches` returns the list as it is. Before starting any
-reader, look at what is recorded. A first batch reader has run when `bug-batch-models.json` names the batch's `first`
-model or `bug-batch-<batch id>.json` exists: treat it as a reader that has replied. When
-`bug-batch-<batch id>-retry-files.json` exists, do not run `retry` again; start the rerun reader only if no `retry` model
-is recorded. When `disproof-check` accepts `bug-disproof.json` for the finished review, start no disproof reader. When it
-refuses and `bug-disproof-retry.json` exists, start none either: the page shows the gap.
+A report searched before keeps its list, its reads and its retries; `batches` returns the list as it is. Every step
+below starts only the readers that the work folder does not already record.
 
-Start one fresh agent per batch, in parallel, each on the strongest model the host offers (every batch; a host that
-offers one model uses it). Right after starting a batch reader run `python3 <skill>/scripts/bug_review.py model <work folder>
-<batch id> <model name>` with the model the host reports, and the same with `retry` after its name for a rerun. `finish`
-refuses while a batch has no recorded model. A person who must limit spend may give only the riskiest batch to the
-strongest model; each batch still records the model it used. Give it the section "The batch reader", its batch entry in
-`bug-batches.json`, the work folder, repository path and path of `scripts/bug_review.py`. The coordinator never runs
-`read` or `read-before` and never writes or edits a findings file.
+A batch's first reader has run when `bug-batch-models.json` names its `first` model or `bug-batch-<batch id>.json`
+exists: treat it as a reader that has replied. Start one fresh agent for each other batch, in parallel, each on the
+strongest model the host offers (every batch; a host that offers one model uses it). Right after starting a batch
+reader run `python3 <skill>/scripts/bug_review.py model <work folder> <batch id> <model name>` with the model the host
+reports, and the same with `retry` after its name for a rerun. `finish` refuses while a batch has no recorded model. A
+person who must limit spend may give only the riskiest batch to the strongest model; each batch still records the
+model it used. Give it the section "The batch reader", its batch entry in `bug-batches.json`, the work folder,
+repository path and path of `scripts/bug_review.py`. The coordinator never runs `read` or `read-before` and never
+writes or edits a findings file.
 
-For every batch still refused after the reader replies, the coordinator runs `bug_review.py retry <work folder> <batch id>` once. Give the listed paths to one fresh
-reader, with the same section and batch id; it writes `bug-batch-<batch id>-retry.json`. A missing or invalid first
-findings file sends every file to the rerun. Run `done` again. If it still refuses, keep the remaining paths unread.
-After every batch has finished or had its one retry, run
-`bug_review.py finish <work folder>`. It combines the batch findings into `bug-review.json` and reports the unread count.
+For every batch that `done` still refuses after its reader replied, and that has no
+`bug-batch-<batch id>-retry-files.json`, the coordinator runs `bug_review.py retry <work folder> <batch id>`, once.
+When that file exists, do not run `retry` again. In both cases, unless a `retry` model is already recorded for the
+batch, give the paths the file lists to one fresh reader, with the same section and batch id; it writes
+`bug-batch-<batch id>-retry.json`. A missing or invalid first findings file sends every file to the rerun. Run `done`
+again. If it still refuses, keep the remaining paths unread. After every batch has finished or had its one retry, run
+`bug_review.py finish <work folder>`. It combines the batch findings into `bug-review.json` and reports the unread
+count.
 
-Run `python3 <skill>/scripts/bug_review.py prepare <work folder>`. It writes `bug-disproof-input.json`, with the base and head commits and a stamp
-for each finding. A second fresh agent gets only the section "The disproof reader", that file and the repository path.
+A `bug-disproof-input.json` that is there before this step means that the first disproof reader has run. Run
+`python3 <skill>/scripts/bug_review.py prepare <work folder>`. It writes `bug-disproof-input.json`, with the base and
+head commits and a stamp for each finding. Unless the first has run, a second fresh agent gets only the section "The
+disproof reader", that file and the repository path.
 
-When that reader stops, whether or not the file exists, the coordinator runs `python3 <skill>/scripts/bug_review.py disproof-check <work folder>`. It refuses a missing or invalid file: it
-needs exactly one check for each finding, with its own stamp, a verdict and a reason; with no findings it needs
-`{"checks": []}`. When it refuses, run `disproof-retry <work folder>` once and start one fresh disproof reader again with
-the same input. If the file is still refused, go on anyway: the page says that the disproof pass is still missing after
-one retry and lists the findings as unchecked. Then return to the step that sent you here.
+When that reader stops, whether or not the file exists, or at once when none was started, the coordinator runs
+`python3 <skill>/scripts/bug_review.py disproof-check <work folder>`. It refuses a missing or invalid file: it needs
+exactly one check for each finding, with its own stamp, a verdict and a reason; with no findings it needs
+`{"checks": []}`. When it refuses and there is no `bug-disproof-retry.json`, run `disproof-retry <work folder>` and
+start one fresh disproof reader again with the same input. When that file exists, start none. If the file is still
+refused, go on anyway: the page says that the disproof pass is still missing after one retry and lists the findings as
+unchecked. Then return to the step that sent you here.
 
 The page lists confirmed and unresolved findings as likely bugs, with the disproof result. It folds findings proved
 wrong with their reasons. It names unopened server and web files in the batches, including binary files. The file record is not
