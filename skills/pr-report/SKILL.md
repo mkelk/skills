@@ -91,7 +91,8 @@ with it through `--config`, as the script prints.
    judgement section and `references/writing.md`. If there is no fault place, it runs `page.py` itself.
 6. The third reader, when `judgement.json` has a `fault` place. `python3 <skill>/scripts/third.py <work folder>`, then
    a fresh agent that gets only the text under "The third reader" in `references/reading.md`, the work folder and the
-   repository path. It writes `third.json`. Change `judgement.json` afterwards and the third reader must look again.
+   repository path. Run it on the model the host lists for normal work, as the wording was tested. It writes
+   `third.json`. Change `judgement.json` afterwards and the third reader must look again.
 7. If there is a fault place, resume the judgement agent after the third reader to run `python3 <skill>/scripts/page.py <work folder>`. If the host cannot resume it, start a fresh agent with the same judgement section and inputs plus `third.json` to run the page and fix refusals. The coordinator never runs the page itself.
    If it is refused, fix `judgement.json` and run again; the refusal says what to write. Never edit `facts.json`, the
    readers' lists, the scripts or the setup file to get past it. Record the model's input, cache-write, cache-read and
@@ -118,8 +119,9 @@ search) and `python3 <skill>/scripts/page.py <work folder>`, then steps 8 and 9.
 - You never set the result, and you cannot move a line to less reading than the rules give it.
 - A setup that no person has confirmed on sample changes never gets a whole change called fine to approve unread.
 - A change to the setup file itself is always a point of its own.
-- The third reader can mark a fault "not a fault", and the page then asks it as a point only a person decides, with
-  the reason shown. It never drops a point and never lowers a line's reading.
+- The third reader can mark a fault "not a fault", or as one with no harm or a harm the change means, and the page
+  then asks it as a point only a person decides, with the reason shown. It never drops a point and never lowers a
+  line's reading.
 - A line that looks like a key or password (a fixed scan of added lines) must be in a point that is never `settled`,
   its value is masked everywhere, and its file is never approved unread. Never write such a value in any text.
 - A file the setup places in no path group is listed and never counted as fine to approve unread.

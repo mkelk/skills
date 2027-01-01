@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.0
+
+- Make the third reader stricter. It also follows each stated harm to its end, reading the tests and the change's commit titles, and has a new verdict, `harmless`: the code does it, but no stated harm can happen or the change means it. Like `wrong`, it leaves the point for a person, with the reason, and never drops it or lowers a line's reading. Run it on the model for normal work.
+
 ## 1.9.0
 
 - Choose at the start whether the report includes the separate bug search: in words or `--bug-search yes|no`. Without a choice, ask once with a rough price for each for the change; an unattended run must name it. `bug_review.py choose` records it with the report.

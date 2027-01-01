@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Writes what the third reader is given: each probable fault of judgement.json, with a stamp to copy into its verdict.
 
-The third reader tries to prove each fault wrong. It never sees the questions or the answers, so that "is it real" stays
-apart from "does it matter".
+The third reader tries to prove each fault wrong: that the code does not do it, or that its stated harm cannot happen or
+is meant. It never sees the questions or the answers, and never says how serious a harm is.
 
 usage: third.py <work folder with judgement.json>
 """

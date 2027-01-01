@@ -92,10 +92,12 @@ notice is beside them). Keep the guide true to this README when either changes.
   `camelCase`, is still used by a docs file after the change.
 - When the report has a probable fault, a third reader gets only that finding and the code and tries to prove it
   wrong (`scripts/third.py` prepares its input, it writes `third.json`; a reason over 400 characters is shortened and
-  marked). The page shows its verdict and reason beside
-  the point. A fault it calls wrong stays a point, now one only a person decides; it never drops a point or lowers a
-  line's reading. Without `third.json` the page says no third reader looked. How often it is right has not been
-  measured.
+  marked). It runs on the model for normal work. It asks whether the code does what the finding says and whether the
+  stated harm can happen, reading the tests and the change's commit titles, and never says how serious a harm is. The
+  page shows its verdict and reason beside the point. A fault it calls wrong, or harmless (no stated harm can happen,
+  or the change means it), stays a point, now one only a person decides; it never drops a point or lowers a line's
+  reading. Without `third.json` the page says no third reader looked. It can clear a real fault, which is why the
+  question stays.
 - When the page is refused, the refusal says what to write: each missing reason to skim by its exact key and what it
   is about. A reader's range that takes in no changed line costs one sentence on the page, not the page.
 - A setup that no person has confirmed on sample changes never calls a whole change fine to approve unread.
