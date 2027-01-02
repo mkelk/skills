@@ -2,8 +2,9 @@
 
 Run: python3 -m unittest discover -s skills/pr-report/tests
 Intent: SKIL-29 idea "a third reader that tries to prove each probable fault wrong, and can mark a fault but never hide
-it": a fault it calls wrong becomes a point only a person decides, with its reason; it never drops a point or lowers a
-reading; whether a fault is real is kept apart from whether it matters.
+it", and the stricter checker of SKIL-55: a fault it calls wrong or harmless (the code does it, but no stated harm can
+happen or the change means it) becomes a point only a person decides, with its reason; it never drops a point, lowers
+a reading or lowers its rank. It decides whether the stated harm can happen, never how serious it is.
 """
 import copy, json, os, shutil, subprocess, sys, tempfile, unittest
 
@@ -28,19 +29,35 @@ class Third(unittest.TestCase):
     def build(self, j, third=None):
         return check.build(self.facts, j, self.repo.path, shop(), third=third)
 
-    def test_a_fault_called_wrong_is_still_asked_as_a_point_for_a_person(self):
+    def test_a_cleared_fault_is_still_asked_as_a_point_for_a_person(self):
+        """Wrong and harmless are treated alike, and the page says which the third reader found."""
         j = judgement()
-        plain, wrong = self.build(j), self.build(j, verdict(j))
-        (p,) = wrong["places"]
-        self.assertEqual((p["kind"], p["third"]), ("decide", {"verdict": "wrong", "reason": WHY}))
-        self.assertEqual(p["question"], j["places"][0]["question"])
-        # Marking a fault never moves a line out of the close reading.
-        self.assertEqual(wrong["counts"], plain["counts"])
-        self.assertEqual((p["lines"], p["covered"]), (plain["places"][0]["lines"], plain["places"][0]["covered"]))
-        page.remember(wrong, self.repo.path)
-        html = page.render(wrong)
-        self.assertIn("Third reader: " + WHY, html)
-        self.assertIn("A third reader thinks this is not a fault", html)
+        # Listed first, so only its kind ranks the fault above it: a cleared fault that lost its rank would fall below.
+        # It holds one of the removed lines only, so the others are close because of the fault alone.
+        j["places"].insert(0, dict(copy.deepcopy(j["places"][0]), title="Only a person can say", kind="decide",
+                                   ranges=[{"path": SERVICE, "side": "old", "start": 5, "end": 5}]))
+        plain = self.build(j, verdict(j, "confirmed", number=2))
+        self.assertEqual([x["title"] for x in plain["places"]], [j["places"][1]["title"], "Only a person can say"])
+        self.assertGreater(plain["places"][0]["lines"], 0)
+        for said, chip in (("wrong", "A third reader thinks this is not a fault"),
+                           ("harmless", "A third reader found no harm, or found it meant")):
+            with self.subTest(said):
+                cleared = self.build(j, verdict(j, said, number=2))
+                p = cleared["places"][0]
+                self.assertEqual((p["kind"], p["third"]), ("decide", {"verdict": said, "reason": WHY}))
+                self.assertEqual(p["question"], j["places"][1]["question"])
+                # Never dropped, never moved down, and its lines stay in the close reading.
+                self.assertEqual([x["title"] for x in cleared["places"]], [x["title"] for x in plain["places"]])
+                self.assertEqual(cleared["reading_line"], plain["reading_line"])
+                self.assertEqual(cleared["counts"], plain["counts"])
+                self.assertEqual((p["lines"], p["covered"]), (plain["places"][0]["lines"], plain["places"][0]["covered"]))
+                self.assertFalse(p["below_line"])
+                # The page still counts it among the likely faults a third reader looked at.
+                self.assertEqual(cleared["faults"], 1)
+                page.remember(cleared, self.repo.path)
+                html = page.render(cleared)
+                self.assertIn("Third reader: " + WHY, html)
+                self.assertIn(chip, html)
 
     def test_a_confirmed_fault_stays_a_fault_and_says_so(self):
         j = judgement()
@@ -89,7 +106,7 @@ class Third(unittest.TestCase):
         twice["checks"] *= 2
         odd = verdict(j, "fine")
         for third, said in ((stale, "changed after the third reader"), (missing, "no verdict on fault place 1"),
-                            (other, "not a fault"), (twice, "twice"), (odd, "confirmed, not_confirmed or wrong")):
+                            (other, "not a fault"), (twice, "twice"), (odd, "confirmed, harmless, wrong or not_confirmed")):
             with self.subTest(said), self.assertRaisesRegex(check.Refused, said):
                 self.build(copy.deepcopy(j), third)
 

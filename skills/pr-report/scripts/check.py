@@ -282,7 +282,9 @@ def range_words(r):
     return "%s, %s%s" % (r["path"], lines, " before the change" if r.get("side") == "old" else "")
 
 
-VERDICTS = ("confirmed", "not_confirmed", "wrong")
+VERDICTS = ("confirmed", "harmless", "wrong", "not_confirmed")
+# Verdicts that take a fault off the list of faults and leave the person to decide it.
+CLEARED = ("wrong", "harmless")
 
 
 def shortened(reason, limit):
@@ -304,8 +306,8 @@ def third_stamp(place):
 
 
 def third_input(judgement):
-    """What the third reader is given for each probable fault. Never the question or the answers: whether a fault is
-    real is kept apart from whether it matters."""
+    """What the third reader is given for each probable fault. Never the question or the answers: it decides whether
+    the code does what is said and whether the stated harm can happen, never how serious it is."""
     return [{"place": i, "stamp": third_stamp(p), **{k: p.get(k) for k in ("title", "answer", "proof", "ranges")}}
             for i, p in enumerate(judgement["places"], 1) if p.get("kind") == "fault"]
 
@@ -326,7 +328,7 @@ def third_verdicts(third, places):
         if n in got:
             raise Refused("the third reader judged place %s twice" % n)
         if c["verdict"] not in VERDICTS:
-            raise Refused("a third reader verdict is confirmed, not_confirmed or wrong")
+            raise Refused("a third reader verdict is confirmed, harmless, wrong or not_confirmed")
         if c["stamp"] != third_stamp(faults[n]):
             raise Refused("place %d changed after the third reader looked at it; run the third reader again" % n)
         got[n] = (c["verdict"], text(shortened(c["reason"], THIRD_REASON),
@@ -452,10 +454,10 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
                            "ranges": p["ranges"], "show": p.get("show") or p["ranges"][:2], "third": None})
         if verdicts and i in verdicts:
             said, why = verdicts[i]
-            # A fault the third reader calls wrong is still asked, as a point only a person can settle. The lines it
+            # A fault the third reader clears is still asked, as a point only a person can settle. The lines it
             # covers stay in the same group: this reader can mark a fault, never hide it or lower a reading.
             out_places[-1]["third"] = {"verdict": said, "reason": why}
-            if said == "wrong":
+            if said in CLEARED:
                 out_places[-1]["kind"] = "decide"
     # A new code file this large is never left wholly to skim: its code, not only its spacing, is in some place.
     big = sorted(f["path"] for f in facts["files"]
@@ -953,7 +955,7 @@ def build(facts, judgement, repo, rules, first=None, second=None, third=None, bu
         "links": links, "parts": by_part, "arrows": arrows, "not_points": not_points, "slips": slips,
         "sensitive_skim": sensitive, "unasked": listed, "walk": walk, "outside": outside_model, "second_ran": seconds is not None,
         "second_sealed": None,
-        "third_ran": verdicts is not None, "faults": sum(p["kind"] == "fault" or bool(p["third"] and p["third"]["verdict"] == "wrong") for p in out_places),
+        "third_ran": verdicts is not None, "faults": sum(p["kind"] == "fault" or bool(p["third"] and p["third"]["verdict"] in CLEARED) for p in out_places),
         "moved": sum(len(expand(f["moved_new"])) for f in facts["files"]),
         "terms": terms, "peek": peek, "files": shown_files,
         "repo_name": rules["name"], "noun": host.noun.lower(), "areas": rules["sensitive"], "gates": facts["gates"],
